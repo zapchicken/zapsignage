@@ -5,6 +5,7 @@ import type {
   MediaItem,
   MediaType,
   RssSource,
+  StreamSource,
   Zone,
   ZoneDisplayMode,
   ZoneTimelineBlock,
@@ -13,6 +14,7 @@ import type {
 type BootstrapPayload = {
   midias: MediaItem[];
   fontesRss: RssSource[];
+  streamSources: StreamSource[];
   mensagensMarketing: MarketingMessage[];
   layouts: Layout[];
   zonas: Zone[];
@@ -151,6 +153,23 @@ export async function createRssSource(input: { nome: string; url: string }) {
 
 export async function deleteRssSource(id: string) {
   await adminAction<{ ok: true }>("deleteRssSource", { id });
+}
+
+export async function upsertStreamSource(input: Omit<StreamSource, "createdAt">) {
+  return adminAction<StreamSource>("upsertStreamSource", {
+    id: input.id,
+    nome: input.nome,
+    url: input.url,
+    ativo: input.ativo,
+  });
+}
+
+export async function createStreamSource(input: { nome: string; url: string }) {
+  return adminAction<StreamSource>("createStreamSource", input);
+}
+
+export async function deleteStreamSource(id: string) {
+  await adminAction<{ ok: true }>("deleteStreamSource", { id });
 }
 
 export async function createMarketingMessage(input: {

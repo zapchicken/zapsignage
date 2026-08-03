@@ -139,9 +139,14 @@ function ZoneMedia({
 
 function ZoneStream({ blocks }: { blocks: ZoneTimelineBlock[] }) {
   const settings = useAppStore((s) => s.player);
+  const streamSources = useAppStore((s) => s.streamSources);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const block = useLoopingBlock(blocks);
-  const url = block?.streamUrl?.trim();
+  const streamSource = useMemo(() => {
+    if (!block?.streamSourceId) return null;
+    return streamSources.find((item) => item.id === block.streamSourceId) ?? null;
+  }, [block?.streamSourceId, streamSources]);
+  const url = streamSource?.url?.trim() || block?.streamUrl?.trim();
   const volume = Math.max(0, Math.min(1, settings?.volume ?? 0.8));
   const muted = volume <= 0;
   const [erro, setErro] = useState<string>("");

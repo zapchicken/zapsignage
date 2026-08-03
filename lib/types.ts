@@ -20,6 +20,14 @@ export type RssSource = {
   createdAt: number;
 };
 
+export type StreamSource = {
+  id: string;
+  nome: string;
+  url: string;
+  ativo: boolean;
+  createdAt: number;
+};
+
 export type MarketingMessage = {
   id: string;
   texto: string;
@@ -63,6 +71,7 @@ export type ZoneTimelineBlock = {
   tipo: TimelineBlockType;
   mediaId?: string;
   rssSourceId?: string;
+  streamSourceId?: string;
   texto?: string;
   streamUrl?: string;
   duracao: number;

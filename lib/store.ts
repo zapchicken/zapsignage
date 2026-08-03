@@ -10,6 +10,7 @@ import type {
   PlayerSettings,
   RssSource,
   ScheduleItem,
+  StreamSource,
   Zone,
   ZoneDisplayMode,
   ZoneTimelineBlock,
@@ -19,12 +20,14 @@ import {
   createLayout,
   createMarketingMessage,
   createRssSource,
+  createStreamSource,
   createSchedule,
   createZone,
   deleteLayout,
   deleteMarketingMessage,
   deleteMedia,
   deleteRssSource,
+  deleteStreamSource,
   deleteSchedule,
   deleteZone,
   loadBootstrapData,
@@ -35,6 +38,7 @@ import {
   toggleMarketingMessageAtivo,
   toggleMediaAtivo,
   upsertRssSource,
+  upsertStreamSource,
   updateZone,
 } from "@/lib/repo";
 import { setPlayerSettings } from "@/lib/db";
@@ -45,6 +49,7 @@ type AppState = {
   erroPainel: string | null;
   midias: MediaItem[];
   fontesRss: RssSource[];
+  streamSources: StreamSource[];
   mensagensMarketing: MarketingMessage[];
   layouts: Layout[];
   zonas: Zone[];
@@ -65,6 +70,10 @@ type AppState = {
   criarFonteRss: (nome: string, url: string) => Promise<void>;
   salvarFonteRss: (source: RssSource) => Promise<void>;
   removerFonteRss: (id: string) => Promise<void>;
+
+  criarStreamSource: (nome: string, url: string) => Promise<void>;
+  salvarStreamSource: (source: StreamSource) => Promise<void>;
+  removerStreamSource: (id: string) => Promise<void>;
 
   criarMensagemMarketing: (texto: string, peso: number) => Promise<void>;
   alternarMensagemMarketingAtiva: (id: string, ativo: boolean) => Promise<void>;
@@ -115,6 +124,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   erroPainel: null,
   midias: [],
   fontesRss: [],
+  streamSources: [],
   mensagensMarketing: [],
   layouts: [],
   zonas: [],
@@ -130,6 +140,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         midias: bootstrap.midias,
         fontesRss: bootstrap.fontesRss,
+        streamSources: bootstrap.streamSources,
         mensagensMarketing: bootstrap.mensagensMarketing,
         layouts: bootstrap.layouts,
         zonas: bootstrap.zonas,
@@ -184,6 +195,21 @@ export const useAppStore = create<AppState>((set, get) => ({
   removerFonteRss: async (id) => {
     await deleteRssSource(id);
     set({ fontesRss: get().fontesRss.filter((s) => s.id !== id) });
+  },
+
+  criarStreamSource: async (nome, url) => {
+    const item = await createStreamSource({ nome, url });
+    set({ streamSources: [item, ...get().streamSources] });
+  },
+  salvarStreamSource: async (source) => {
+    const item = await upsertStreamSource(source);
+    set({
+      streamSources: get().streamSources.map((s) => (s.id === item.id ? item : s)),
+    });
+  },
+  removerStreamSource: async (id) => {
+    await deleteStreamSource(id);
+    set({ streamSources: get().streamSources.filter((s) => s.id !== id) });
   },
 
   criarMensagemMarketing: async (texto, peso) => {

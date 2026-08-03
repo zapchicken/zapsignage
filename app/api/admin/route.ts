@@ -10,6 +10,7 @@ import type {
   PlayerSettings,
   RssSource,
   ScheduleItem,
+  StreamSource,
   Zone,
   ZoneDisplayMode,
   ZoneTimelineBlock,
@@ -36,6 +37,14 @@ type MediaRow = {
 };
 
 type RssSourceRow = {
+  id: string;
+  nome: string;
+  url: string;
+  ativo: boolean;
+  created_at: string;
+};
+
+type StreamSourceRow = {
   id: string;
   nome: string;
   url: string;
@@ -82,6 +91,7 @@ type ZoneTimelineRow = {
   tipo: ZoneTimelineBlock["tipo"];
   media_id: string | null;
   rss_source_id: string | null;
+  stream_source_id: string | null;
   texto: string | null;
   stream_url: string | null;
   duracao: number;
@@ -127,6 +137,16 @@ function mediaFromRow(row: MediaRow): MediaItem {
 }
 
 function rssFromRow(row: RssSourceRow): RssSource {
+  return {
+    id: row.id,
+    nome: row.nome,
+    url: row.url,
+    ativo: row.ativo,
+    createdAt: new Date(row.created_at).getTime(),
+  };
+}
+
+function streamFromRow(row: StreamSourceRow): StreamSource {
   return {
     id: row.id,
     nome: row.nome,
@@ -182,6 +202,7 @@ function blockFromRow(row: ZoneTimelineRow): ZoneTimelineBlock {
     tipo: row.tipo,
     mediaId: row.media_id ?? undefined,
     rssSourceId: row.rss_source_id ?? undefined,
+    streamSourceId: row.stream_source_id ?? undefined,
     texto: row.texto ?? undefined,
     streamUrl: row.stream_url ?? undefined,
     duracao: row.duracao,
@@ -242,6 +263,7 @@ export async function GET() {
     const [
       mediaRes,
       rssRes,
+      streamRes,
       marketingRes,
       layoutsRes,
       zonesRes,
@@ -251,6 +273,7 @@ export async function GET() {
     ] = await Promise.all([
       supabase.from("media").select("*").order("created_at", { ascending: false }),
       supabase.from("rss_sources").select("*").order("created_at", { ascending: false }),
+      supabase.from("stream_sources").select("*").order("created_at", { ascending: false }),
       supabase.from("marketing_messages").select("*").order("created_at", { ascending: false }),
       supabase.from("layouts").select("*").order("created_at", { ascending: false }),
       supabase.from("zones").select("*"),
@@ -262,6 +285,7 @@ export async function GET() {
     const firstError =
       mediaRes.error ??
       rssRes.error ??
+      streamRes.error ??
       marketingRes.error ??
       layoutsRes.error ??
       zonesRes.error ??
@@ -284,6 +308,7 @@ export async function GET() {
     return NextResponse.json({
       midias: (mediaRes.data as MediaRow[]).map(mediaFromRow),
       fontesRss: (rssRes.data as RssSourceRow[]).map(rssFromRow),
+      streamSources: (streamRes.data as StreamSourceRow[]).map(streamFromRow),
       mensagensMarketing: (marketingRes.data as MarketingMessageRow[]).map(marketingFromRow),
       layouts,
       zonas: (zonesRes.data as ZoneRow[]).map(zoneFromRow),
@@ -335,6 +360,30 @@ export async function POST(request: Request) {
       case "deleteRssSource": {
         const input = payload as { id: string };
         const { error } = await supabase.from("rss_sources").delete().eq("id", input.id);
+        if (error) throw new Error(error.message);
+        return NextResponse.json({ ok: true });
+      }
+
+      case "createStreamSource":
+      case "upsertStreamSource": {
+        const input = payload as { id?: string; nome: string; url: string; ativo?: boolean };
+        const { data, error } = await supabase
+          .from("stream_sources")
+          .upsert({
+            id: input.id ?? crypto.randomUUID(),
+            nome: input.nome,
+            url: input.url,
+            ativo: input.ativo ?? true,
+          })
+          .select("*")
+          .single();
+        if (error) throw new Error(error.message);
+        return NextResponse.json(streamFromRow(data as StreamSourceRow));
+      }
+
+      case "deleteStreamSource": {
+        const input = payload as { id: string };
+        const { error } = await supabase.from("stream_sources").delete().eq("id", input.id);
         if (error) throw new Error(error.message);
         return NextResponse.json({ ok: true });
       }
@@ -476,6 +525,7 @@ export async function POST(request: Request) {
               tipo: block.tipo,
               media_id: block.mediaId ?? null,
               rss_source_id: block.rssSourceId ?? null,
+              stream_source_id: block.streamSourceId ?? null,
               texto: block.texto ?? null,
               stream_url: block.streamUrl ?? null,
               duracao: block.duracao,

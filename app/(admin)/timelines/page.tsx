@@ -70,6 +70,7 @@ export default function TimelinesPage() {
   const zonas = useAppStore((s) => s.zonas);
   const midias = useAppStore((s) => s.midias);
   const fontesRss = useAppStore((s) => s.fontesRss);
+  const streamSources = useAppStore((s) => s.streamSources);
   const timelineGlobal = useAppStore((s) => s.timelineGlobal);
   const carregarTimelineZona = useAppStore((s) => s.carregarTimelineZona);
   const salvarTimelineZona = useAppStore((s) => s.salvarTimelineZona);
@@ -96,6 +97,8 @@ export default function TimelinesPage() {
   const [novoMediaId, setNovoMediaId] = useState("");
   const [novoRssId, setNovoRssId] = useState("");
   const [novoTexto, setNovoTexto] = useState("");
+  const [novoStreamModo, setNovoStreamModo] = useState<"catalogo" | "url">("catalogo");
+  const [novoStreamSourceId, setNovoStreamSourceId] = useState("");
   const [novoStreamUrl, setNovoStreamUrl] = useState("");
   const [novoDuracao, setNovoDuracao] = useState("10");
   const [weatherCidade, setWeatherCidade] = useState("Jaguariuna");
@@ -116,6 +119,14 @@ export default function TimelinesPage() {
     });
     return `/widget/tempo?${params.toString()}`;
   }, [weatherCidade, weatherDias, weatherEstado, weatherPais]);
+  const streamSourcesAtivos = useMemo(
+    () =>
+      streamSources
+        .filter((source) => source.ativo)
+        .slice()
+        .sort((a, b) => a.nome.localeCompare(b.nome)),
+    [streamSources],
+  );
 
   useEffect(() => {
     if (!zonasDoLayout.length) {
@@ -210,7 +221,9 @@ export default function TimelinesPage() {
             }
           : novoTipo === "texto"
             ? { ...base, texto: novoTexto || "" }
-            : { ...base, streamUrl: novoStreamUrl || "" };
+            : novoStreamModo === "catalogo"
+              ? { ...base, streamSourceId: novoStreamSourceId || undefined }
+              : { ...base, streamUrl: novoStreamUrl || "" };
 
     setBlocks([...blocks, block]);
   };
@@ -224,7 +237,7 @@ export default function TimelinesPage() {
         if (b.tipo === "media") return Boolean(b.mediaId);
         if (b.tipo === "rss") return Boolean(b.rssSourceId);
         if (b.tipo === "texto") return Boolean(b.texto?.trim());
-        return Boolean(b.streamUrl?.trim());
+        return Boolean(b.streamSourceId || b.streamUrl?.trim());
       });
     await salvarTimelineZona(zoneId, normalized);
     setBlocks(normalized);
@@ -371,12 +384,46 @@ export default function TimelinesPage() {
                 disabled={!zoneId}
               />
             ) : (
-              <Input
-                placeholder="URL do stream (m3u8/embed)..."
-                value={novoStreamUrl}
-                onChange={(e) => setNovoStreamUrl(e.target.value)}
-                disabled={!zoneId}
-              />
+              <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+                <Select
+                  value={novoStreamModo}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value === "catalogo" || value === "url") setNovoStreamModo(value);
+                  }}
+                  disabled={!zoneId}
+                >
+                  <option value="catalogo">Stream salva</option>
+                  <option value="url">URL avulsa</option>
+                </Select>
+                {novoStreamModo === "catalogo" ? (
+                  <Select
+                    value={novoStreamSourceId}
+                    onChange={(e) => setNovoStreamSourceId(e.target.value)}
+                    disabled={!zoneId}
+                  >
+                    <option value="">Selecione uma stream...</option>
+                    {streamSourcesAtivos.map((source) => (
+                      <option key={source.id} value={source.id}>
+                        {source.nome}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <Input
+                    className="md:col-span-2"
+                    placeholder="URL do stream (m3u8/embed)..."
+                    value={novoStreamUrl}
+                    onChange={(e) => setNovoStreamUrl(e.target.value)}
+                    disabled={!zoneId}
+                  />
+                )}
+                {novoStreamModo === "catalogo" && (
+                  <div className="rounded-xl border border-border bg-muted px-3 py-2 text-xs text-foreground/72 md:col-span-2">
+                    Cadastre streams na aba <span className="font-semibold">Streams</span> e reutilize aqui.
+                  </div>
+                )}
+              </div>
             )}
           </div>
           <div className="lg:col-span-2 flex gap-2">
@@ -402,7 +449,14 @@ export default function TimelinesPage() {
                   Gere uma URL pronta para usar a previsão por cidade em uma zona de stream.
                 </div>
               </div>
-              <Button type="button" onClick={() => setNovoStreamUrl(weatherWidgetUrl)}>
+              <Button
+                type="button"
+                onClick={() => {
+                  setNovoStreamModo("url");
+                  setNovoStreamSourceId("");
+                  setNovoStreamUrl(weatherWidgetUrl);
+                }}
+              >
                 Usar no campo acima
               </Button>
             </div>
@@ -481,7 +535,9 @@ export default function TimelinesPage() {
                                 ? fontesRss.find((f) => f.id === b.rssSourceId)?.nome ?? "RSS não encontrado"
                                 : b.tipo === "texto"
                                   ? b.texto
-                                  : b.streamUrl}
+                                  : streamSources.find((s) => s.id === b.streamSourceId)?.nome ??
+                                    b.streamUrl ??
+                                    "Stream não encontrada"}
                           </div>
                           <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
                             <div>
@@ -558,14 +614,40 @@ export default function TimelinesPage() {
                             ) : (
                               <div className="sm:col-span-2">
                                 <div className="text-[11px] font-semibold text-foreground/72">
-                                  URL do Stream
+                                  Stream
                                 </div>
-                                <Input
-                                  value={b.streamUrl ?? ""}
-                                  onChange={(e) =>
-                                    atualizarBloco(b.id, { streamUrl: e.target.value })
-                                  }
-                                />
+                                <div className="grid grid-cols-1 gap-2">
+                                  <Select
+                                    value={b.streamSourceId ?? "__custom__"}
+                                    onChange={(e) => {
+                                      const value = e.target.value;
+                                      if (value === "__custom__") {
+                                        atualizarBloco(b.id, { streamSourceId: undefined });
+                                        return;
+                                      }
+                                      atualizarBloco(b.id, {
+                                        streamSourceId: value || undefined,
+                                        streamUrl: undefined,
+                                      });
+                                    }}
+                                  >
+                                    <option value="__custom__">URL avulsa</option>
+                                    {streamSourcesAtivos.map((source) => (
+                                      <option key={source.id} value={source.id}>
+                                        {source.nome}
+                                      </option>
+                                    ))}
+                                  </Select>
+                                  {!b.streamSourceId && (
+                                    <Input
+                                      value={b.streamUrl ?? ""}
+                                      onChange={(e) =>
+                                        atualizarBloco(b.id, { streamUrl: e.target.value })
+                                      }
+                                      placeholder="URL do stream (m3u8/embed)..."
+                                    />
+                                  )}
+                                </div>
                               </div>
                             )}
                           </div>
