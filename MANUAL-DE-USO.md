@@ -16,7 +16,7 @@ Ao abrir a URL principal do sistema, a primeira tela sera a de login.
 Passos:
 
 1. Acesse a URL do sistema
-2. Informe a senha administrativa
+2. Informe o e-mail e a senha administrativa
 3. Clique em `Entrar`
 4. Apos o login, o sistema abre o painel administrativo
 
@@ -274,9 +274,9 @@ Recomendacao:
 
 Verifique:
 
-- se o usuario e a senha estao corretos
+- se o e-mail e a senha estao corretos
 - se a variavel `ADMIN_USERS_JSON` ou `ADMIN_PASSWORD` esta configurada
-- se, no modo simples, voce esta usando o usuario padrao `admin`
+- se, no modo simples legado, voce esta usando o login configurado
 - se o deploy foi refeito apos alterar variaveis na Vercel
 
 ### Midia nao aparece
@@ -334,6 +334,7 @@ Variaveis importantes:
 - `R2_ACCESS_KEY_ID`
 - `R2_SECRET_ACCESS_KEY`
 - `ADMIN_USERS_JSON`
+- `ADMIN_EMAIL`
 - `ADMIN_USERNAME`
 - `ADMIN_PASSWORD`
 

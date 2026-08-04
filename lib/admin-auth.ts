@@ -7,9 +7,18 @@ import { NextResponse } from "next/server";
 export const ADMIN_SESSION_COOKIE = "zap_admin_session";
 
 type AdminCredential = {
-  username: string;
+  username?: string;
+  email?: string;
   password: string;
 };
+
+function isEmail(value: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function normalizeEmail(value: string) {
+  return value.trim().toLowerCase();
+}
 
 function parseAdminUsersJson(raw: string) {
   try {
@@ -22,14 +31,24 @@ function parseAdminUsersJson(raw: string) {
           "username" in item && typeof item.username === "string"
             ? item.username.trim()
             : "";
+        const email =
+          "email" in item && typeof item.email === "string"
+            ? normalizeEmail(item.email)
+            : "";
         const password =
           "password" in item && typeof item.password === "string"
             ? item.password.trim()
             : "";
-        if (!username || !password) return null;
-        return { username, password } satisfies AdminCredential;
+        const normalizedEmail = !email && isEmail(username) ? normalizeEmail(username) : email;
+        const normalizedUsername = username || undefined;
+        if ((!normalizedUsername && !normalizedEmail) || !password) return null;
+        return {
+          username: normalizedUsername,
+          email: normalizedEmail || undefined,
+          password,
+        } satisfies AdminCredential;
       })
-      .filter((item): item is AdminCredential => Boolean(item));
+      .filter((item): item is NonNullable<typeof item> => item !== null);
   } catch {
     return [];
   }
@@ -46,11 +65,37 @@ function getAdminCredentials() {
   if (!password) return [];
 
   const username = process.env.ADMIN_USERNAME?.trim() || "admin";
-  return [{ username, password }];
+  const configuredEmail = process.env.ADMIN_EMAIL?.trim();
+  const email =
+    configuredEmail && isEmail(configuredEmail)
+      ? normalizeEmail(configuredEmail)
+      : isEmail(username)
+        ? normalizeEmail(username)
+        : undefined;
+
+  return [{ username, email, password }];
 }
 
-function buildSessionToken(username: string, password: string) {
-  return createHash("sha256").update(`${username}:${password}`).digest("hex");
+function buildCredentialKey(credential: AdminCredential) {
+  return credential.email ?? credential.username ?? "";
+}
+
+function buildSessionToken(credential: AdminCredential) {
+  return createHash("sha256")
+    .update(`${buildCredentialKey(credential)}:${credential.password}`)
+    .digest("hex");
+}
+
+function buildCompatibleSessionTokens(credential: AdminCredential) {
+  const values = new Set<string>();
+  const preferred = buildCredentialKey(credential);
+  if (preferred) values.add(preferred);
+  if (credential.username) values.add(credential.username);
+  if (credential.email) values.add(credential.email);
+
+  return Array.from(values).map((value) =>
+    createHash("sha256").update(`${value}:${credential.password}`).digest("hex"),
+  );
 }
 
 function buildLegacySessionToken(password: string) {
@@ -65,21 +110,21 @@ export async function isAdminSessionValid() {
   const currentToken = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
   if (!currentToken) return false;
 
-  return credentials.some(({ username, password }) => {
+  return credentials.some((credential) => {
     return (
-      currentToken === buildSessionToken(username, password) ||
-      currentToken === buildLegacySessionToken(password)
+      buildCompatibleSessionTokens(credential).includes(currentToken) ||
+      currentToken === buildLegacySessionToken(credential.password)
     );
   });
 }
 
 export async function createAdminSession(input: AdminCredential) {
-  if (!input.username || !input.password) {
+  if ((!input.username && !input.email) || !input.password) {
     throw new Error("Credenciais administrativas inválidas.");
   }
 
   const cookieStore = await cookies();
-  cookieStore.set(ADMIN_SESSION_COOKIE, buildSessionToken(input.username, input.password), {
+  cookieStore.set(ADMIN_SESSION_COOKIE, buildSessionToken(input), {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
@@ -113,15 +158,18 @@ export async function requireAdminSessionJson() {
 }
 
 export function validateAdminCredentials(input: {
-  username: string;
+  email: string;
   password: string;
 }) {
-  const username = input.username.trim();
+  const login = input.email.trim();
   const password = input.password.trim();
-  if (!username || !password) return null;
+  if (!login || !password) return null;
+  const normalizedLogin = isEmail(login) ? normalizeEmail(login) : login;
 
   const match = getAdminCredentials().find((credential) => {
-    return credential.username === username && credential.password === password;
+    const matchesEmail = credential.email === normalizedLogin;
+    const matchesUsername = credential.username === login;
+    return (matchesEmail || matchesUsername) && credential.password === password;
   });
 
   return match ?? null;
