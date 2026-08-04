@@ -22,7 +22,7 @@ export function AccessForm({ nextUrl }: { nextUrl: string }) {
   return (
     <Card
       title="Acesso administrativo"
-      description="Digite seu e-mail e senha para liberar o painel de gerenciamento."
+      description="Digite seu e-mail ou usuário e a senha para liberar o painel de gerenciamento."
       className="border-border/70 bg-[linear-gradient(180deg,color-mix(in_oklab,var(--card)_92%,var(--accent)_8%),var(--card))]"
     >
       <form
@@ -32,7 +32,7 @@ export function AccessForm({ nextUrl }: { nextUrl: string }) {
           setErro("");
           const login = email.trim();
           if (!login) {
-            setErro("Informe seu e-mail para entrar.");
+            setErro("Informe seu e-mail ou usuário para entrar.");
             return;
           }
           if (login.includes("@") && !isValidEmail(login)) {
@@ -69,12 +69,12 @@ export function AccessForm({ nextUrl }: { nextUrl: string }) {
         }}
       >
         <Input
-          type="email"
-          placeholder="E-mail"
+          type="text"
+          placeholder="E-mail ou usuário"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           autoFocus
-          autoComplete="email"
+          autoComplete="username"
         />
 
         <div className="relative">
@@ -98,7 +98,7 @@ export function AccessForm({ nextUrl }: { nextUrl: string }) {
         </div>
 
         <div className="text-xs text-foreground/62">
-          O campo aceita e-mail. Enquanto a configuração antiga existir, logins legados por usuário ainda continuam funcionando.
+          O campo aceita e-mail ou usuário. Com a configuração legada atual, o usuário padrão continua sendo <strong>admin</strong>.
         </div>
 
         {erro ? (
