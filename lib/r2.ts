@@ -2,6 +2,7 @@ import "server-only";
 
 import {
   GetBucketCorsCommand,
+  GetObjectCommand,
   ListObjectsV2Command,
   PutBucketCorsCommand,
   PutObjectCommand,
@@ -44,6 +45,20 @@ export async function getR2SignedUploadUrl(input: {
       ContentType: input.contentType,
     }),
     { expiresIn: input.expiresIn ?? 300 },
+  );
+}
+
+export async function getR2SignedReadUrl(input: {
+  key: string;
+  expiresIn?: number;
+}) {
+  return getSignedUrl(
+    getR2Client(),
+    new GetObjectCommand({
+      Bucket: getR2Bucket(),
+      Key: input.key,
+    }),
+    { expiresIn: input.expiresIn ?? 60 * 60 * 4 },
   );
 }
 
