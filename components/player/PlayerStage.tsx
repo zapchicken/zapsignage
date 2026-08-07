@@ -7,7 +7,10 @@ import type { ZoneTimelineBlock } from "@/lib/types";
 import { escolherLayoutAtivo } from "@/lib/playerRuntime";
 import { montarTickerTexto } from "@/lib/ticker";
 
-function useLoopingBlock(blocks: ZoneTimelineBlock[]) {
+function useLoopingBlock(
+  blocks: ZoneTimelineBlock[],
+  durationOverride?: { blockId: string; seconds: number } | null,
+) {
   const [index, setIndex] = useState(0);
 
   useEffect(() => {
@@ -17,12 +20,16 @@ function useLoopingBlock(blocks: ZoneTimelineBlock[]) {
   useEffect(() => {
     if (!blocks.length) return;
     const current = blocks[index] ?? blocks[0];
-    const ms = Math.max(1, current.duracao || 1) * 1000;
+    const effectiveDuration =
+      durationOverride && durationOverride.blockId === current.id
+        ? durationOverride.seconds
+        : current.duracao;
+    const ms = Math.max(1, effectiveDuration || 1) * 1000;
     const t = window.setTimeout(() => {
       setIndex((i) => (i + 1) % blocks.length);
     }, ms);
     return () => window.clearTimeout(t);
-  }, [blocks, index]);
+  }, [blocks, durationOverride, index]);
 
   return blocks[index] ?? null;
 }
@@ -51,7 +58,11 @@ function ZoneMedia({
   const midias = useAppStore((s) => s.midias);
   const settings = useAppStore((s) => s.player);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const block = useLoopingBlock(blocks);
+  const [durationOverride, setDurationOverride] = useState<{
+    blockId: string;
+    seconds: number;
+  } | null>(null);
+  const block = useLoopingBlock(blocks, durationOverride);
   const media = useMemo(() => {
     if (!block?.mediaId) return null;
     return midias.find((m) => m.id === block.mediaId) ?? null;
@@ -92,12 +103,27 @@ function ZoneMedia({
   })();
 
   useEffect(() => {
+    setDurationOverride(null);
+  }, [block?.id]);
+
+  useEffect(() => {
     const video = videoRef.current;
     if (!video || media?.tipo !== "video") return;
     video.volume = volume;
     video.muted = muted;
     void video.play().catch(() => {});
   }, [block?.id, media?.tipo, muted, volume]);
+
+  const handleLoadedMetadata = () => {
+    const video = videoRef.current;
+    if (!video || !block) return;
+    if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+    setDurationOverride({
+      blockId: block.id,
+      // Arredonda para cima para evitar cortar o final do clipe.
+      seconds: Math.ceil(video.duration),
+    });
+  };
 
   if (!block || !media || !url) {
     return (
@@ -117,6 +143,7 @@ function ZoneMedia({
           "h-full w-full object-cover",
           anim,
         ].join(" ")}
+        onLoadedMetadata={handleLoadedMetadata}
         muted={muted}
         autoPlay
         playsInline

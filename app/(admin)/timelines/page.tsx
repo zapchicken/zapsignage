@@ -25,9 +25,48 @@ import { useAppStore } from "@/lib/store";
 import { createId } from "@/lib/repo";
 import type {
   LayoutTimelineItem,
+  MediaItem,
   TimelineBlockType,
   ZoneTimelineBlock,
 } from "@/lib/types";
+
+const videoDurationCache = new Map<string, Promise<number | null>>();
+
+async function getVideoDurationSeconds(media: MediaItem | null | undefined) {
+  if (!media || media.tipo !== "video") return null;
+  const cached = videoDurationCache.get(media.id);
+  if (cached) return cached;
+
+  const pending = new Promise<number | null>((resolve) => {
+    const video = document.createElement("video");
+    let settled = false;
+
+    const finish = (value: number | null) => {
+      if (settled) return;
+      settled = true;
+      video.removeAttribute("src");
+      video.load();
+      resolve(value);
+    };
+
+    video.preload = "metadata";
+    video.muted = true;
+    video.playsInline = true;
+    video.onloadedmetadata = () => {
+      if (!Number.isFinite(video.duration) || video.duration <= 0) {
+        finish(null);
+        return;
+      }
+      // Arredonda para cima para evitar cortar o final do vídeo.
+      finish(Math.ceil(video.duration));
+    };
+    video.onerror = () => finish(null);
+    video.src = media.publicUrl;
+  });
+
+  videoDurationCache.set(media.id, pending);
+  return pending;
+}
 
 function SortableRow({
   id,
@@ -127,6 +166,16 @@ export default function TimelinesPage() {
         .sort((a, b) => a.nome.localeCompare(b.nome)),
     [streamSources],
   );
+
+  const preencherDuracaoAutomatica = async (
+    mediaId: string,
+    onSuccess: (seconds: number) => void,
+  ) => {
+    const media = midias.find((item) => item.id === mediaId);
+    const seconds = await getVideoDurationSeconds(media);
+    if (!seconds) return;
+    onSuccess(seconds);
+  };
 
   useEffect(() => {
     if (!zonasDoLayout.length) {
@@ -351,7 +400,18 @@ export default function TimelinesPage() {
           </div>
           <div className="lg:col-span-7">
             {novoTipo === "media" ? (
-              <Select value={novoMediaId} onChange={(e) => setNovoMediaId(e.target.value)} disabled={!zoneId}>
+              <Select
+                value={novoMediaId}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setNovoMediaId(value);
+                  if (!value) return;
+                  void preencherDuracaoAutomatica(value, (seconds) => {
+                    setNovoDuracao(String(seconds));
+                  });
+                }}
+                disabled={!zoneId}
+              >
                 <option value="">Selecione uma mídia...</option>
                 {midias
                   .filter((m) => m.ativo)
@@ -439,6 +499,12 @@ export default function TimelinesPage() {
             </Button>
           </div>
         </div>
+
+        {novoTipo === "media" && (
+          <div className="mt-2 text-xs text-foreground/72">
+            Para vídeos, a duração é preenchida automaticamente com base no arquivo para evitar cortes.
+          </div>
+        )}
 
         {zonaSelecionada?.modoExibicao === "stream" && (
           <div className="mt-5 rounded-2xl border border-border bg-muted p-4">
@@ -562,9 +628,20 @@ export default function TimelinesPage() {
                                 </div>
                                 <Select
                                   value={b.mediaId ?? ""}
-                                  onChange={(e) =>
-                                    atualizarBloco(b.id, { mediaId: e.target.value || undefined })
-                                  }
+                                  onChange={(e) => {
+                                    const value = e.target.value || undefined;
+                                    atualizarBloco(b.id, { mediaId: value });
+                                    if (!value) return;
+                                    void preencherDuracaoAutomatica(value, (seconds) => {
+                                      setBlocks((prev) =>
+                                        prev.map((item) =>
+                                          item.id === b.id && item.mediaId === value
+                                            ? { ...item, duracao: seconds }
+                                            : item,
+                                        ),
+                                      );
+                                    });
+                                  }}
                                 >
                                   <option value="">Selecione uma mídia...</option>
                                   {midias
@@ -577,6 +654,9 @@ export default function TimelinesPage() {
                                       </option>
                                     ))}
                                 </Select>
+                                <div className="mt-1 text-[11px] text-foreground/60">
+                                  Vídeos usam a duração real automaticamente no player.
+                                </div>
                               </div>
                             ) : b.tipo === "rss" ? (
                               <div className="sm:col-span-2">
