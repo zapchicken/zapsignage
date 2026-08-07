@@ -77,6 +77,15 @@ type ZoneRow = {
   height: number;
   z_index: number | null;
   modo_exibicao: ZoneDisplayMode;
+  exibicao_programada_ativa: boolean | null;
+  inicio_exibicao_segundos: number | null;
+  duracao_exibicao_segundos: number | null;
+  ciclo_exibicao_segundos: number | null;
+  reorganiza_outras_zonas: boolean | null;
+  pos_x_alternativo: number | null;
+  pos_y_alternativo: number | null;
+  width_alternativo: number | null;
+  height_alternativo: number | null;
   ticker_fonte_px: number | null;
   ticker_background: string | null;
   ticker_duracao_segundos: number | null;
@@ -186,6 +195,15 @@ function zoneFromRow(row: ZoneRow): Zone {
     height: Number(row.height),
     zIndex: row.z_index ?? 0,
     modoExibicao: row.modo_exibicao,
+    exibicaoProgramadaAtiva: row.exibicao_programada_ativa ?? false,
+    inicioExibicaoSegundos: row.inicio_exibicao_segundos ?? undefined,
+    duracaoExibicaoSegundos: row.duracao_exibicao_segundos ?? undefined,
+    cicloExibicaoSegundos: row.ciclo_exibicao_segundos ?? undefined,
+    reorganizaOutrasZonas: row.reorganiza_outras_zonas ?? false,
+    posXAlternativo: row.pos_x_alternativo ?? undefined,
+    posYAlternativo: row.pos_y_alternativo ?? undefined,
+    widthAlternativo: row.width_alternativo ?? undefined,
+    heightAlternativo: row.height_alternativo ?? undefined,
     tickerFontePx: row.ticker_fonte_px ?? undefined,
     tickerBackground: row.ticker_background ?? undefined,
     tickerDuracaoSegundos: row.ticker_duracao_segundos ?? undefined,
@@ -454,6 +472,15 @@ export async function POST(request: Request) {
             height: input.height,
             z_index: input.zIndex ?? 0,
             modo_exibicao: input.modoExibicao,
+            exibicao_programada_ativa: input.exibicaoProgramadaAtiva ?? false,
+            inicio_exibicao_segundos: input.inicioExibicaoSegundos ?? null,
+            duracao_exibicao_segundos: input.duracaoExibicaoSegundos ?? null,
+            ciclo_exibicao_segundos: input.cicloExibicaoSegundos ?? null,
+            reorganiza_outras_zonas: input.reorganizaOutrasZonas ?? false,
+            pos_x_alternativo: input.posXAlternativo ?? null,
+            pos_y_alternativo: input.posYAlternativo ?? null,
+            width_alternativo: input.widthAlternativo ?? null,
+            height_alternativo: input.heightAlternativo ?? null,
             ticker_fonte_px: input.tickerFontePx ?? null,
             ticker_background: input.tickerBackground ?? null,
             ticker_duracao_segundos: input.tickerDuracaoSegundos ?? null,
@@ -480,6 +507,15 @@ export async function POST(request: Request) {
             height: zone.height,
             z_index: zone.zIndex ?? 0,
             modo_exibicao: zone.modoExibicao,
+            exibicao_programada_ativa: zone.exibicaoProgramadaAtiva ?? false,
+            inicio_exibicao_segundos: zone.inicioExibicaoSegundos ?? null,
+            duracao_exibicao_segundos: zone.duracaoExibicaoSegundos ?? null,
+            ciclo_exibicao_segundos: zone.cicloExibicaoSegundos ?? null,
+            reorganiza_outras_zonas: zone.reorganizaOutrasZonas ?? false,
+            pos_x_alternativo: zone.posXAlternativo ?? null,
+            pos_y_alternativo: zone.posYAlternativo ?? null,
+            width_alternativo: zone.widthAlternativo ?? null,
+            height_alternativo: zone.heightAlternativo ?? null,
             ticker_fonte_px: zone.tickerFontePx ?? null,
             ticker_background: zone.tickerBackground ?? null,
             ticker_duracao_segundos: zone.tickerDuracaoSegundos ?? null,

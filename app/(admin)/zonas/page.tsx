@@ -52,6 +52,39 @@ function normalizeZone(z: Zone, minSize: number) {
   return { ...z, posX, posY, width, height };
 }
 
+function hasAlternativeGeometry(zone: Zone) {
+  return (
+    typeof zone.posXAlternativo === "number" &&
+    typeof zone.posYAlternativo === "number" &&
+    typeof zone.widthAlternativo === "number" &&
+    typeof zone.heightAlternativo === "number"
+  );
+}
+
+function parseOptionalNumber(value: string) {
+  if (!value.trim()) return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function sanitizeZone(zone: Zone) {
+  const normalized = normalizeZone(zone, 1);
+  if (!hasAlternativeGeometry(normalized)) return normalized;
+
+  const altWidth = clamp(normalized.widthAlternativo ?? 0, 1, 100);
+  const altHeight = clamp(normalized.heightAlternativo ?? 0, 1, 100);
+  const altPosX = clamp(normalized.posXAlternativo ?? 0, 0, 100 - altWidth);
+  const altPosY = clamp(normalized.posYAlternativo ?? 0, 0, 100 - altHeight);
+
+  return {
+    ...normalized,
+    posXAlternativo: altPosX,
+    posYAlternativo: altPosY,
+    widthAlternativo: altWidth,
+    heightAlternativo: altHeight,
+  };
+}
+
 function ZoneCanvas({
   zones,
   selecionadaId,
@@ -287,6 +320,7 @@ function ZoneEditor({
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState(zone);
+  const draftHasAlternativeGeometry = hasAlternativeGeometry(draft);
 
   return (
     <Modal open onClose={onClose} title="Editar Zona">
@@ -341,6 +375,154 @@ function ZoneEditor({
           onChange={(e) => setDraft({ ...draft, zIndex: Number(e.target.value) || 0 })}
           inputMode="numeric"
         />
+        <div className="sm:col-span-2 rounded-xl border border-border bg-muted p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-semibold">Programação da zona</div>
+              <div className="text-xs text-foreground/72">
+                Mostra esta zona apenas em uma janela de tempo dentro do ciclo do layout.
+              </div>
+            </div>
+            <Switch
+              checked={draft.exibicaoProgramadaAtiva ?? false}
+              onChange={(checked) =>
+                setDraft({ ...draft, exibicaoProgramadaAtiva: checked })
+              }
+              label="Ativar programação da zona"
+            />
+          </div>
+          {(draft.exibicaoProgramadaAtiva ?? false) && (
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Input
+                placeholder="Início no ciclo (s)"
+                value={draft.inicioExibicaoSegundos?.toString() ?? ""}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    inicioExibicaoSegundos: parseOptionalNumber(e.target.value),
+                  })
+                }
+                inputMode="numeric"
+              />
+              <Input
+                placeholder="Duração visível (s)"
+                value={draft.duracaoExibicaoSegundos?.toString() ?? ""}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    duracaoExibicaoSegundos: parseOptionalNumber(e.target.value),
+                  })
+                }
+                inputMode="numeric"
+              />
+              <Input
+                placeholder="Ciclo (s, opcional)"
+                value={draft.cicloExibicaoSegundos?.toString() ?? ""}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    cicloExibicaoSegundos: parseOptionalNumber(e.target.value),
+                  })
+                }
+                inputMode="numeric"
+              />
+            </div>
+          )}
+          <div className="mt-3 text-xs text-foreground/72">
+            Se o ciclo ficar vazio, o sistema usa a duração do layout na timeline global. Se não
+            houver esse contexto, usa início + duração como ciclo.
+          </div>
+        </div>
+        <div className="sm:col-span-2 rounded-xl border border-border bg-muted p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-semibold">Zona de sobreposição</div>
+              <div className="text-xs text-foreground/72">
+                Quando esta zona estiver visível, as outras podem migrar para a geometria
+                alternativa.
+              </div>
+            </div>
+            <Switch
+              checked={draft.reorganizaOutrasZonas ?? false}
+              onChange={(checked) =>
+                setDraft({ ...draft, reorganizaOutrasZonas: checked })
+              }
+              label="Reorganizar outras zonas"
+            />
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              type="button"
+              onClick={() =>
+                setDraft({
+                  ...draft,
+                  posXAlternativo: draft.posX,
+                  posYAlternativo: draft.posY,
+                  widthAlternativo: draft.width,
+                  heightAlternativo: draft.height,
+                })
+              }
+            >
+              Copiar layout atual
+            </Button>
+            <Button
+              size="sm"
+              type="button"
+              variant="ghost"
+              disabled={!draftHasAlternativeGeometry}
+              onClick={() =>
+                setDraft({
+                  ...draft,
+                  posXAlternativo: undefined,
+                  posYAlternativo: undefined,
+                  widthAlternativo: undefined,
+                  heightAlternativo: undefined,
+                })
+              }
+            >
+              Limpar alternativo
+            </Button>
+          </div>
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input
+              placeholder="X alternativo (%)"
+              value={draft.posXAlternativo?.toString() ?? ""}
+              onChange={(e) =>
+                setDraft({ ...draft, posXAlternativo: parseOptionalNumber(e.target.value) })
+              }
+              inputMode="numeric"
+            />
+            <Input
+              placeholder="Y alternativo (%)"
+              value={draft.posYAlternativo?.toString() ?? ""}
+              onChange={(e) =>
+                setDraft({ ...draft, posYAlternativo: parseOptionalNumber(e.target.value) })
+              }
+              inputMode="numeric"
+            />
+            <Input
+              placeholder="Largura alternativa (%)"
+              value={draft.widthAlternativo?.toString() ?? ""}
+              onChange={(e) =>
+                setDraft({ ...draft, widthAlternativo: parseOptionalNumber(e.target.value) })
+              }
+              inputMode="numeric"
+            />
+            <Input
+              placeholder="Altura alternativa (%)"
+              value={draft.heightAlternativo?.toString() ?? ""}
+              onChange={(e) =>
+                setDraft({ ...draft, heightAlternativo: parseOptionalNumber(e.target.value) })
+              }
+              inputMode="numeric"
+            />
+          </div>
+          <div className="mt-3 text-xs text-foreground/72">
+            Preencha os quatro campos para esta zona mudar automaticamente de lugar e tamanho
+            enquanto uma sobreposição ativa estiver reorganizando o layout.
+          </div>
+        </div>
         {draft.modoExibicao === "ticker" && (
           <>
             <div className="sm:col-span-2 mt-2 rounded-xl border border-border bg-muted p-4">
@@ -470,34 +652,39 @@ function ZoneEditor({
         <Button
           variant="primary"
           onClick={async () => {
-            await onSave({
+            const zoneToSave = sanitizeZone({
               ...draft,
               posX: Math.min(100, Math.max(0, draft.posX)),
               posY: Math.min(100, Math.max(0, draft.posY)),
               width: Math.min(100, Math.max(1, draft.width)),
               height: Math.min(100, Math.max(1, draft.height)),
+            });
+            await onSave({
+              ...zoneToSave,
               tickerFontePx:
-                draft.modoExibicao === "ticker" ? draft.tickerFontePx ?? 22 : draft.tickerFontePx,
+                zoneToSave.modoExibicao === "ticker"
+                  ? zoneToSave.tickerFontePx ?? 22
+                  : zoneToSave.tickerFontePx,
               tickerBackground:
-                draft.modoExibicao === "ticker"
-                  ? (draft.tickerBackground ?? "#000000")
-                  : draft.tickerBackground,
+                zoneToSave.modoExibicao === "ticker"
+                  ? (zoneToSave.tickerBackground ?? "#000000")
+                  : zoneToSave.tickerBackground,
               tickerDuracaoSegundos:
-                draft.modoExibicao === "ticker"
-                  ? draft.tickerDuracaoSegundos ?? 60
-                  : draft.tickerDuracaoSegundos,
+                zoneToSave.modoExibicao === "ticker"
+                  ? zoneToSave.tickerDuracaoSegundos ?? 60
+                  : zoneToSave.tickerDuracaoSegundos,
               tickerTextColor:
-                draft.modoExibicao === "ticker"
-                  ? (draft.tickerTextColor ?? "#ffffff")
-                  : draft.tickerTextColor,
+                zoneToSave.modoExibicao === "ticker"
+                  ? (zoneToSave.tickerTextColor ?? "#ffffff")
+                  : zoneToSave.tickerTextColor,
               tickerPaddingX:
-                draft.modoExibicao === "ticker"
-                  ? draft.tickerPaddingX ?? 16
-                  : draft.tickerPaddingX,
+                zoneToSave.modoExibicao === "ticker"
+                  ? zoneToSave.tickerPaddingX ?? 16
+                  : zoneToSave.tickerPaddingX,
               tickerPaddingY:
-                draft.modoExibicao === "ticker"
-                  ? draft.tickerPaddingY ?? 8
-                  : draft.tickerPaddingY,
+                zoneToSave.modoExibicao === "ticker"
+                  ? zoneToSave.tickerPaddingY ?? 8
+                  : zoneToSave.tickerPaddingY,
             });
             onClose();
           }}
@@ -800,6 +987,12 @@ export default function ZonasPage() {
                       >
                         Excluir Zona
                       </Button>
+                      <Button
+                        size="sm"
+                        onClick={() => setEditando(selecionada)}
+                      >
+                        Configurar apresentação
+                      </Button>
                     </div>
                   </div>
                 </div>
@@ -1004,7 +1197,19 @@ export default function ZonasPage() {
             <tbody>
               {zonasDoLayout.map((z) => (
                 <tr key={z.id} className="border-t border-border">
-                  <td className="px-4 py-3 font-semibold">{z.nome}</td>
+                  <td className="px-4 py-3">
+                    <div className="font-semibold">{z.nome}</div>
+                    <div className="mt-1 text-xs text-foreground/60">
+                      {z.exibicaoProgramadaAtiva
+                        ? `Programada: ${z.inicioExibicaoSegundos ?? 0}s por ${z.duracaoExibicaoSegundos ?? 0}s`
+                        : "Sempre visível"}
+                    </div>
+                    {(z.reorganizaOutrasZonas || hasAlternativeGeometry(z)) && (
+                      <div className="mt-1 text-xs text-foreground/60">
+                        {z.reorganizaOutrasZonas ? "Reorganiza outras zonas" : "Tem layout alternativo"}
+                      </div>
+                    )}
+                  </td>
                   <td className="px-4 py-3">{z.modoExibicao}</td>
                   <td className="px-4 py-3">{z.zIndex ?? 0}</td>
                   <td className="px-4 py-3">

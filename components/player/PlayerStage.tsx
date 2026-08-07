@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
 import { useAppStore } from "@/lib/store";
-import type { ZoneTimelineBlock } from "@/lib/types";
+import type { Zone, ZoneTimelineBlock } from "@/lib/types";
 import { escolherLayoutAtivo } from "@/lib/playerRuntime";
 import { montarTickerTexto } from "@/lib/ticker";
 
@@ -32,6 +32,42 @@ function useLoopingBlock(
   }, [blocks, durationOverride, index]);
 
   return blocks[index] ?? null;
+}
+
+function hasAlternativeGeometry(zone: Zone) {
+  return (
+    typeof zone.posXAlternativo === "number" &&
+    typeof zone.posYAlternativo === "number" &&
+    typeof zone.widthAlternativo === "number" &&
+    typeof zone.heightAlternativo === "number"
+  );
+}
+
+function getZoneCycleSeconds(zone: Zone, layoutDurationSeconds: number | null) {
+  if ((zone.cicloExibicaoSegundos ?? 0) > 0) return zone.cicloExibicaoSegundos ?? null;
+  if ((layoutDurationSeconds ?? 0) > 0) return layoutDurationSeconds;
+  const fallback =
+    Math.max(0, zone.inicioExibicaoSegundos ?? 0) + Math.max(0, zone.duracaoExibicaoSegundos ?? 0);
+  return fallback > 0 ? fallback : null;
+}
+
+function isProgrammedZoneVisible(input: {
+  zone: Zone;
+  layoutDurationSeconds: number | null;
+  referenceSeconds: number;
+}) {
+  if (!input.zone.exibicaoProgramadaAtiva) return true;
+
+  const duration = Math.max(0, input.zone.duracaoExibicaoSegundos ?? 0);
+  const start = Math.max(0, input.zone.inicioExibicaoSegundos ?? 0);
+  const cycle = getZoneCycleSeconds(input.zone, input.layoutDurationSeconds);
+  if (duration <= 0 || !cycle || cycle <= 0) return false;
+  if (duration >= cycle) return true;
+
+  const position = ((input.referenceSeconds % cycle) + cycle) % cycle;
+  const end = start + duration;
+  if (end <= cycle) return position >= start && position < end;
+  return position >= start || position < end % cycle;
 }
 
 async function buscarTitulosRss(url: string) {
@@ -473,8 +509,16 @@ export function PlayerStage() {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [layoutId, setLayoutId] = useState<string | null>(null);
   const [origem, setOrigem] = useState<string>("vazio");
+  const [duracaoLayoutSegundos, setDuracaoLayoutSegundos] = useState<number | null>(null);
+  const [tempoDecorridoNoLayoutSegundos, setTempoDecorridoNoLayoutSegundos] = useState(0);
+  const [tempoDecorridoLayoutLocalSegundos, setTempoDecorridoLayoutLocalSegundos] = useState(0);
   const [timelines, setTimelines] = useState<Record<string, ZoneTimelineBlock[]>>({});
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const layoutActivationRef = useRef<{
+    layoutId: string | null;
+    origem: string;
+    ativadoEmMs: number;
+  } | null>(null);
 
   useEffect(() => {
     void hidratar();
@@ -483,14 +527,35 @@ export function PlayerStage() {
   useEffect(() => {
     if (!hidratado || !settings) return;
     const tick = () => {
+      const agora = new Date();
       const chosen = escolherLayoutAtivo({
-        agora: new Date(),
+        agora,
         settings,
         timelineGlobal,
         agendamentos,
       });
+      const currentActivation = layoutActivationRef.current;
+      const changed =
+        !currentActivation ||
+        currentActivation.layoutId !== chosen.layoutId ||
+        currentActivation.origem !== chosen.origem;
+
+      if (changed) {
+        layoutActivationRef.current = {
+          layoutId: chosen.layoutId,
+          origem: chosen.origem,
+          ativadoEmMs: agora.getTime(),
+        };
+      }
+
+      const ativadoEmMs = layoutActivationRef.current?.ativadoEmMs ?? agora.getTime();
       setLayoutId(chosen.layoutId);
       setOrigem(chosen.origem);
+      setDuracaoLayoutSegundos(chosen.duracaoLayoutSegundos);
+      setTempoDecorridoNoLayoutSegundos(chosen.tempoDecorridoNoLayoutSegundos);
+      setTempoDecorridoLayoutLocalSegundos(
+        chosen.layoutId ? Math.max(0, Math.floor((agora.getTime() - ativadoEmMs) / 1000)) : 0,
+      );
     };
     tick();
     const t = window.setInterval(tick, 1000);
@@ -504,6 +569,43 @@ export function PlayerStage() {
       .slice()
       .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
   }, [zonas, layoutId]);
+
+  const referenceSeconds =
+    origem === "timelineGlobal" ? tempoDecorridoNoLayoutSegundos : tempoDecorridoLayoutLocalSegundos;
+
+  const zonasVisiveis = useMemo(
+    () =>
+      zonasDoLayout.filter((zone) =>
+        isProgrammedZoneVisible({
+          zone,
+          layoutDurationSeconds: duracaoLayoutSegundos,
+          referenceSeconds,
+        }),
+      ),
+    [duracaoLayoutSegundos, referenceSeconds, zonasDoLayout],
+  );
+
+  const overlayAtivo = useMemo(
+    () => zonasVisiveis.some((zone) => zone.reorganizaOutrasZonas),
+    [zonasVisiveis],
+  );
+
+  const zonasRenderizadas = useMemo(
+    () =>
+      zonasVisiveis.map((zone) => {
+        if (!overlayAtivo || zone.reorganizaOutrasZonas || !hasAlternativeGeometry(zone)) {
+          return zone;
+        }
+        return {
+          ...zone,
+          posX: zone.posXAlternativo ?? zone.posX,
+          posY: zone.posYAlternativo ?? zone.posY,
+          width: zone.widthAlternativo ?? zone.width,
+          height: zone.heightAlternativo ?? zone.height,
+        };
+      }),
+    [overlayAtivo, zonasVisiveis],
+  );
 
   useEffect(() => {
     let alive = true;
@@ -571,7 +673,7 @@ export function PlayerStage() {
         </div>
       ) : (
         <div className="relative h-full w-full">
-          {zonasDoLayout.map((z) => (
+          {zonasRenderizadas.map((z) => (
             <div
               key={z.id}
               className="absolute overflow-hidden bg-black"

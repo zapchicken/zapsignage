@@ -208,6 +208,15 @@ export async function createZone(input: {
   height: number;
   zIndex?: number;
   modoExibicao: ZoneDisplayMode;
+  exibicaoProgramadaAtiva?: boolean;
+  inicioExibicaoSegundos?: number;
+  duracaoExibicaoSegundos?: number;
+  cicloExibicaoSegundos?: number;
+  reorganizaOutrasZonas?: boolean;
+  posXAlternativo?: number;
+  posYAlternativo?: number;
+  widthAlternativo?: number;
+  heightAlternativo?: number;
   tickerFontePx?: number;
   tickerBackground?: string;
   tickerDuracaoSegundos?: number;
