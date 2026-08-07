@@ -88,8 +88,10 @@ async function buscarTitulosRss(url: string) {
 
 function ZoneMedia({
   blocks,
+  fitMode = "cover",
 }: {
   blocks: ZoneTimelineBlock[];
+  fitMode?: "cover" | "contain";
 }) {
   const midias = useAppStore((s) => s.midias);
   const settings = useAppStore((s) => s.player);
@@ -176,7 +178,8 @@ function ZoneMedia({
         key={block.id}
         src={url}
         className={[
-          "h-full w-full object-cover",
+          "h-full w-full bg-black",
+          fitMode === "contain" ? "object-contain" : "object-cover",
           anim,
         ].join(" ")}
         onLoadedMetadata={handleLoadedMetadata}
@@ -193,14 +196,21 @@ function ZoneMedia({
       src={url}
       alt={media.nome}
       className={[
-        "h-full w-full object-cover",
+        "h-full w-full bg-black",
+        fitMode === "contain" ? "object-contain" : "object-cover",
         anim,
       ].join(" ")}
     />
   );
 }
 
-function ZoneStream({ blocks }: { blocks: ZoneTimelineBlock[] }) {
+function ZoneStream({
+  blocks,
+  fitMode = "cover",
+}: {
+  blocks: ZoneTimelineBlock[];
+  fitMode?: "cover" | "contain";
+}) {
   const settings = useAppStore((s) => s.player);
   const streamSources = useAppStore((s) => s.streamSources);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -295,7 +305,7 @@ function ZoneStream({ blocks }: { blocks: ZoneTimelineBlock[] }) {
         <video
           ref={videoRef}
           key={block.id}
-          className="h-full w-full object-cover"
+          className={["h-full w-full bg-black", fitMode === "contain" ? "object-contain" : "object-cover"].join(" ")}
           autoPlay
           muted={muted}
           playsInline
@@ -607,6 +617,15 @@ export function PlayerStage() {
     [overlayAtivo, zonasVisiveis],
   );
 
+  const zonasComFitContido = useMemo(() => {
+    if (!overlayAtivo) return new Set<string>();
+    return new Set(
+      zonasVisiveis
+        .filter((zone) => !zone.reorganizaOutrasZonas && hasAlternativeGeometry(zone))
+        .map((zone) => zone.id),
+    );
+  }, [overlayAtivo, zonasVisiveis]);
+
   useEffect(() => {
     let alive = true;
     const run = async () => {
@@ -688,9 +707,15 @@ export function PlayerStage() {
               {z.modoExibicao === "ticker" ? (
                 <ZoneTicker zone={z} blocks={timelines[z.id] ?? []} />
               ) : z.modoExibicao === "stream" ? (
-                <ZoneStream blocks={timelines[z.id] ?? []} />
+                <ZoneStream
+                  blocks={timelines[z.id] ?? []}
+                  fitMode={zonasComFitContido.has(z.id) ? "contain" : "cover"}
+                />
               ) : (
-                <ZoneMedia blocks={timelines[z.id] ?? []} />
+                <ZoneMedia
+                  blocks={timelines[z.id] ?? []}
+                  fitMode={zonasComFitContido.has(z.id) ? "contain" : "cover"}
+                />
               )}
             </div>
           ))}
