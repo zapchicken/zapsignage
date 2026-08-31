@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Switch } from "@/components/ui/Switch";
+import { Modal } from "@/components/ui/Modal";
 import { useAppStore } from "@/lib/store";
 import type { StreamSource } from "@/lib/types";
 
@@ -17,6 +18,12 @@ export default function StreamsPage() {
   const [nome, setNome] = useState("");
   const [url, setUrl] = useState("");
   const [busca, setBusca] = useState("");
+
+  const [editandoStream, setEditandoStream] = useState<StreamSource | null>(null);
+  const [editNome, setEditNome] = useState("");
+  const [editUrl, setEditUrl] = useState("");
+
+  const [excluindoId, setExcluindoId] = useState<string | null>(null);
 
   const filtradas = useMemo(() => {
     const termo = busca.trim().toLowerCase();
@@ -31,6 +38,27 @@ export default function StreamsPage() {
 
   const onSalvarAtivo = async (source: StreamSource, ativo: boolean) => {
     await salvarStream({ ...source, ativo });
+  };
+
+  const abrirEdicao = (stream: StreamSource) => {
+    setEditandoStream(stream);
+    setEditNome(stream.nome);
+    setEditUrl(stream.url);
+  };
+
+  const salvarEdicao = async () => {
+    if (!editandoStream) return;
+    const n = editNome.trim();
+    const u = editUrl.trim();
+    if (!n || !u) return;
+    await salvarStream({ ...editandoStream, nome: n, url: u });
+    setEditandoStream(null);
+  };
+
+  const confirmarExcluir = async () => {
+    if (!excluindoId) return;
+    await removerStream(excluindoId);
+    setExcluindoId(null);
   };
 
   return (
@@ -114,7 +142,14 @@ export default function StreamsPage() {
                       >
                         Testar
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={() => void removerStream(stream.id)}>
+                      <Button size="sm" variant="ghost" onClick={() => abrirEdicao(stream)}>
+                        Editar
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setExcluindoId(stream.id)}
+                      >
                         Excluir
                       </Button>
                     </div>
@@ -132,6 +167,59 @@ export default function StreamsPage() {
           </table>
         </div>
       </Card>
+
+      <Modal
+        open={!!editandoStream}
+        onClose={() => setEditandoStream(null)}
+        title="Editar Stream"
+      >
+        <div className="flex flex-col gap-4">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-foreground/72">Nome</label>
+            <Input
+              placeholder="Nome da stream"
+              value={editNome}
+              onChange={(e) => setEditNome(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-foreground/72">URL</label>
+            <Input
+              placeholder="URL da stream"
+              value={editUrl}
+              onChange={(e) => setEditUrl(e.target.value)}
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="ghost" onClick={() => setEditandoStream(null)}>
+              Cancelar
+            </Button>
+            <Button variant="primary" onClick={() => void salvarEdicao()}>
+              Salvar
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={!!excluindoId}
+        onClose={() => setExcluindoId(null)}
+        title="Confirmar Exclusão"
+      >
+        <div className="flex flex-col gap-5">
+          <p className="text-sm text-foreground/84">
+            Tem certeza que deseja excluir esta stream? Esta ação não pode ser desfeita.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setExcluindoId(null)}>
+              Cancelar
+            </Button>
+            <Button variant="primary" onClick={() => void confirmarExcluir()}>
+              Excluir
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

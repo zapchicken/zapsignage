@@ -43,6 +43,94 @@ function hasAlternativeGeometry(zone: Zone) {
   );
 }
 
+function zoneRight(zone: Pick<Zone, "posX" | "width">) {
+  return zone.posX + zone.width;
+}
+
+function zoneBottom(zone: Pick<Zone, "posY" | "height">) {
+  return zone.posY + zone.height;
+}
+
+function rectanglesOverlap(
+  a: Pick<Zone, "posX" | "posY" | "width" | "height">,
+  b: Pick<Zone, "posX" | "posY" | "width" | "height">,
+) {
+  return a.posX < zoneRight(b) && zoneRight(a) > b.posX && a.posY < zoneBottom(b) && zoneBottom(a) > b.posY;
+}
+
+function getAutomaticAvailableArea(zones: Zone[]) {
+  const tolerance = 1;
+  let left = 0;
+  let top = 0;
+  let right = 100;
+  let bottom = 100;
+
+  for (const zone of zones) {
+    const touchesLeft = zone.posX <= tolerance;
+    const touchesTop = zone.posY <= tolerance;
+    const touchesRight = zoneRight(zone) >= 100 - tolerance;
+    const touchesBottom = zoneBottom(zone) >= 100 - tolerance;
+    const spansHeight = touchesTop && touchesBottom;
+    const spansWidth = touchesLeft && touchesRight;
+
+    if (spansHeight && touchesLeft) {
+      left = Math.max(left, zoneRight(zone));
+    } else if (spansHeight && touchesRight) {
+      right = Math.min(right, zone.posX);
+    }
+
+    if (spansWidth && touchesTop) {
+      top = Math.max(top, zoneBottom(zone));
+    } else if (spansWidth && touchesBottom) {
+      bottom = Math.min(bottom, zone.posY);
+    }
+  }
+
+  if (right - left <= 1 || bottom - top <= 1) return null;
+
+  return {
+    posX: left,
+    posY: top,
+    width: right - left,
+    height: bottom - top,
+  };
+}
+
+function getAutomaticGeometry(
+  zone: Zone,
+  availableArea: { posX: number; posY: number; width: number; height: number } | null,
+  overlayZones: Zone[],
+) {
+  if (!availableArea) return null;
+  if (!overlayZones.some((overlay) => rectanglesOverlap(zone, overlay))) return null;
+
+  const left = Math.max(zone.posX, availableArea.posX);
+  const top = Math.max(zone.posY, availableArea.posY);
+  const right = Math.min(zoneRight(zone), availableArea.posX + availableArea.width);
+  const bottom = Math.min(zoneBottom(zone), availableArea.posY + availableArea.height);
+
+  if (right - left <= 1 || bottom - top <= 1) return null;
+
+  return {
+    posX: left,
+    posY: top,
+    width: right - left,
+    height: bottom - top,
+  };
+}
+
+function geometryChanged(
+  zone: Zone,
+  next: { posX: number; posY: number; width: number; height: number },
+) {
+  return (
+    zone.posX !== next.posX ||
+    zone.posY !== next.posY ||
+    zone.width !== next.width ||
+    zone.height !== next.height
+  );
+}
+
 function getZoneCycleSeconds(zone: Zone, layoutDurationSeconds: number | null) {
   if ((zone.cicloExibicaoSegundos ?? 0) > 0) return zone.cicloExibicaoSegundos ?? null;
   if ((layoutDurationSeconds ?? 0) > 0) return layoutDurationSeconds;
@@ -595,36 +683,54 @@ export function PlayerStage() {
     [duracaoLayoutSegundos, referenceSeconds, zonasDoLayout],
   );
 
-  const overlayAtivo = useMemo(
-    () => zonasVisiveis.some((zone) => zone.reorganizaOutrasZonas),
+  const overlayZones = useMemo(
+    () => zonasVisiveis.filter((zone) => zone.reorganizaOutrasZonas),
     [zonasVisiveis],
+  );
+
+  const overlayAtivo = overlayZones.length > 0;
+
+  const availableArea = useMemo(
+    () => getAutomaticAvailableArea(overlayZones),
+    [overlayZones],
   );
 
   const zonasRenderizadas = useMemo(
     () =>
       zonasVisiveis.map((zone) => {
-        if (!overlayAtivo || zone.reorganizaOutrasZonas || !hasAlternativeGeometry(zone)) {
-          return zone;
+        if (!overlayAtivo || zone.reorganizaOutrasZonas) {
+          return { zone, fitMode: "cover" as const };
         }
+
+        if (hasAlternativeGeometry(zone)) {
+          const next = {
+            ...zone,
+            posX: zone.posXAlternativo ?? zone.posX,
+            posY: zone.posYAlternativo ?? zone.posY,
+            width: zone.widthAlternativo ?? zone.width,
+            height: zone.heightAlternativo ?? zone.height,
+          };
+          return {
+            zone: next,
+            fitMode: geometryChanged(zone, next) ? ("contain" as const) : ("cover" as const),
+          };
+        }
+
+        const automaticGeometry = getAutomaticGeometry(zone, availableArea, overlayZones);
+        if (!automaticGeometry) {
+          return { zone, fitMode: "cover" as const };
+        }
+
         return {
-          ...zone,
-          posX: zone.posXAlternativo ?? zone.posX,
-          posY: zone.posYAlternativo ?? zone.posY,
-          width: zone.widthAlternativo ?? zone.width,
-          height: zone.heightAlternativo ?? zone.height,
+          zone: {
+            ...zone,
+            ...automaticGeometry,
+          },
+          fitMode: geometryChanged(zone, automaticGeometry) ? ("contain" as const) : ("cover" as const),
         };
       }),
-    [overlayAtivo, zonasVisiveis],
+    [availableArea, overlayAtivo, overlayZones, zonasVisiveis],
   );
-
-  const zonasComFitContido = useMemo(() => {
-    if (!overlayAtivo) return new Set<string>();
-    return new Set(
-      zonasVisiveis
-        .filter((zone) => !zone.reorganizaOutrasZonas && hasAlternativeGeometry(zone))
-        .map((zone) => zone.id),
-    );
-  }, [overlayAtivo, zonasVisiveis]);
 
   useEffect(() => {
     let alive = true;
@@ -692,7 +798,7 @@ export function PlayerStage() {
         </div>
       ) : (
         <div className="relative h-full w-full">
-          {zonasRenderizadas.map((z) => (
+          {zonasRenderizadas.map(({ zone: z, fitMode }) => (
             <div
               key={z.id}
               className="absolute overflow-hidden bg-black"
@@ -709,12 +815,12 @@ export function PlayerStage() {
               ) : z.modoExibicao === "stream" ? (
                 <ZoneStream
                   blocks={timelines[z.id] ?? []}
-                  fitMode={zonasComFitContido.has(z.id) ? "contain" : "cover"}
+                  fitMode={fitMode}
                 />
               ) : (
                 <ZoneMedia
                   blocks={timelines[z.id] ?? []}
-                  fitMode={zonasComFitContido.has(z.id) ? "contain" : "cover"}
+                  fitMode={fitMode}
                 />
               )}
             </div>

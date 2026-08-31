@@ -522,6 +522,10 @@ function ZoneEditor({
             Preencha os quatro campos para esta zona mudar automaticamente de lugar e tamanho
             enquanto uma sobreposição ativa estiver reorganizando o layout.
           </div>
+          <div className="mt-2 text-xs text-foreground/72">
+            Se esses campos ficarem vazios, o player tenta reorganizar automaticamente quando a
+            sobreposição ocupar toda uma lateral, topo ou base.
+          </div>
         </div>
         {draft.modoExibicao === "ticker" && (
           <>
