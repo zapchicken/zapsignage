@@ -48,12 +48,18 @@ async function trimCacheIfNeeded(cache: Cache) {
   }
 }
 
-export function cacheMediaInBackground(media: {
-  id: string;
-  directUrl?: string;
-  publicUrl: string;
-}): Promise<boolean> {
+export function cacheMediaInBackground(
+  media: {
+    id: string;
+    directUrl?: string;
+    publicUrl: string;
+  },
+  options?: {
+    maxBytes?: number;
+  },
+): Promise<boolean> {
   if (!isCacheApiAvailable()) return Promise.resolve(false);
+  const maxBytes = options?.maxBytes ?? MAX_CACHE_FILE_BYTES;
 
   const existing = inflightDownloads.get(media.id);
   if (existing) return existing;
@@ -79,12 +85,12 @@ export function cacheMediaInBackground(media: {
 
           const contentLengthHeader = response.headers.get("content-length");
           const contentLength = contentLengthHeader ? Number(contentLengthHeader) : 0;
-          if (Number.isFinite(contentLength) && contentLength > MAX_CACHE_FILE_BYTES) {
+          if (Number.isFinite(contentLength) && contentLength > maxBytes) {
             return false;
           }
 
           const blob = await response.blob();
-          if (!blob || blob.size <= 0 || blob.size > MAX_CACHE_FILE_BYTES) {
+          if (!blob || blob.size <= 0 || blob.size > maxBytes) {
             return false;
           }
 

@@ -17,6 +17,8 @@ export default async function TempoWidgetPage({
   const estado = pickParam(params.estado, "SP");
   const pais = pickParam(params.pais, "BR");
   const dias = Number(pickParam(params.dias, "10"));
+  const liteParam = pickParam(params.lite, "");
+  const lite = liteParam === "1" || liteParam === "true";
 
   return (
     <WeatherWidget
@@ -24,6 +26,7 @@ export default async function TempoWidgetPage({
       estadoInicial={estado}
       paisInicial={pais}
       dias={Number.isFinite(dias) ? dias : 10}
+      lite={lite}
     />
   );
 }

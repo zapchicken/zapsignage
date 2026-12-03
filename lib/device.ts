@@ -50,3 +50,31 @@ export function persistLiteMode(enabled: boolean) {
     // Ignore storage quota or privacy mode errors.
   }
 }
+
+const TICKER_MODE_STORAGE_KEY = "zap_player_ticker_mode";
+export type TickerRenderMode = "slides" | "scroll";
+
+export function getInitialTickerMode(liteMode: boolean): TickerRenderMode {
+  if (typeof window === "undefined") return liteMode ? "slides" : "scroll";
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const param = params.get("ticker");
+    if (param === "slides" || param === "estatico") return "slides";
+    if (param === "scroll" || param === "rolagem") return "scroll";
+
+    const stored = window.localStorage.getItem(TICKER_MODE_STORAGE_KEY);
+    if (stored === "slides" || stored === "scroll") return stored;
+  } catch {
+    // Ignore storage/search errors.
+  }
+  return liteMode ? "slides" : "scroll";
+}
+
+export function persistTickerMode(mode: TickerRenderMode) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(TICKER_MODE_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage quota or privacy mode errors.
+  }
+}

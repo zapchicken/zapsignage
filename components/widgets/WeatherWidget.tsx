@@ -48,51 +48,58 @@ function iconeClima(code: number) {
   return "Clima";
 }
 
-function WeatherIcon({ code }: { code: number }) {
+function WeatherIcon({ code, lite = false }: { code: number; lite?: boolean }) {
   if (code === 0) {
     return (
-      <div className="relative h-12 w-12 rounded-full bg-amber-400 shadow-[0_0_40px_rgba(251,191,36,.35)]">
-        <div className="absolute inset-[-8px] rounded-full border border-amber-200/40" />
+      <div
+        className={[
+          "relative h-10 w-10 rounded-full bg-amber-400",
+          lite ? "" : "h-12 w-12 shadow-[0_0_40px_rgba(251,191,36,.35)]",
+        ].join(" ")}
+      >
+        {!lite ? (
+          <div className="absolute inset-[-8px] rounded-full border border-amber-200/40" />
+        ) : null}
       </div>
     );
   }
 
   if ([1, 2].includes(code)) {
     return (
-      <div className="relative h-12 w-12">
-        <div className="absolute left-1 top-0 h-7 w-7 rounded-full bg-amber-400" />
-        <div className="absolute bottom-1 right-0 h-6 w-9 rounded-full bg-sky-100" />
-        <div className="absolute bottom-3 right-4 h-5 w-6 rounded-full bg-sky-100" />
+      <div className="relative h-10 w-10">
+        <div className="absolute left-1 top-0 h-6 w-6 rounded-full bg-amber-400" />
+        <div className="absolute bottom-1 right-0 h-5 w-8 rounded-full bg-sky-100" />
+        <div className="absolute bottom-2.5 right-3 h-4 w-5 rounded-full bg-sky-100" />
       </div>
     );
   }
 
   if ([3, 45, 48].includes(code)) {
     return (
-      <div className="relative h-12 w-12">
-        <div className="absolute bottom-1 left-1 h-6 w-10 rounded-full bg-slate-300" />
-        <div className="absolute bottom-4 left-3 h-5 w-6 rounded-full bg-slate-300" />
+      <div className="relative h-10 w-10">
+        <div className="absolute bottom-1 left-1 h-5 w-8 rounded-full bg-slate-300" />
+        <div className="absolute bottom-3 left-2.5 h-4 w-5 rounded-full bg-slate-300" />
       </div>
     );
   }
 
   if ([95, 96, 99].includes(code)) {
     return (
-      <div className="relative h-12 w-12">
-        <div className="absolute bottom-2 left-1 h-6 w-10 rounded-full bg-slate-300" />
-        <div className="absolute bottom-5 left-3 h-5 w-6 rounded-full bg-slate-300" />
-        <div className="absolute bottom-0 left-5 h-5 w-3 skew-x-[-20deg] bg-amber-300" />
+      <div className="relative h-10 w-10">
+        <div className="absolute bottom-2 left-1 h-5 w-8 rounded-full bg-slate-300" />
+        <div className="absolute bottom-4 left-2.5 h-4 w-5 rounded-full bg-slate-300" />
+        <div className="absolute bottom-0 left-4 h-4 w-2.5 skew-x-[-20deg] bg-amber-300" />
       </div>
     );
   }
 
   return (
-    <div className="relative h-12 w-12">
-      <div className="absolute bottom-3 left-1 h-6 w-10 rounded-full bg-slate-300" />
-      <div className="absolute bottom-0 left-3 flex gap-1">
-        <span className="h-3 w-1 rounded-full bg-sky-300" />
-        <span className="h-4 w-1 rounded-full bg-sky-300" />
-        <span className="h-3 w-1 rounded-full bg-sky-300" />
+    <div className="relative h-10 w-10">
+      <div className="absolute bottom-2.5 left-1 h-5 w-8 rounded-full bg-slate-300" />
+      <div className="absolute bottom-0 left-2.5 flex gap-1">
+        <span className="h-2.5 w-1 rounded-full bg-sky-300" />
+        <span className="h-3.5 w-1 rounded-full bg-sky-300" />
+        <span className="h-2.5 w-1 rounded-full bg-sky-300" />
       </div>
     </div>
   );
@@ -103,11 +110,15 @@ export function WeatherWidget({
   estadoInicial,
   paisInicial,
   dias = 10,
+  lite = false,
+  embedded = false,
 }: {
   cidadeInicial: string;
   estadoInicial: string;
   paisInicial: string;
   dias?: number;
+  lite?: boolean;
+  embedded?: boolean;
 }) {
   const [data, setData] = useState<WeatherPayload | null>(null);
   const [erro, setErro] = useState("");
@@ -158,9 +169,96 @@ export function WeatherWidget({
   }, [cidade, estado, pais, dias]);
 
   const hoje = useMemo(() => data?.forecast?.[0] ?? null, [data]);
+  const rootSizeClass = embedded ? "h-full w-full" : "h-screen w-screen";
+
+  // Modo ultra-leve para TV Box: cores sólidas (zero gradientes/sombras pesadas), menos camadas na GPU.
+  if (lite) {
+    const proximos = (data?.forecast ?? []).slice(0, Math.min(dias, 5));
+    return (
+      <div
+        className={`${rootSizeClass} overflow-hidden bg-[#18120c] text-white`}
+        style={{ contain: "layout paint style" }}
+      >
+        <div className="flex h-full w-full flex-col gap-2.5 p-3">
+          <div className="rounded-2xl border border-amber-400/25 bg-[#261a0e] px-4 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-amber-300/85">
+                  Previsão do Tempo
+                </div>
+                <div className="truncate text-2xl font-bold leading-tight">
+                  {data ? `${data.cidade}${data.estado ? `, ${data.estado}` : ""}` : `${cidade}, ${estado}`}
+                </div>
+              </div>
+              {hoje ? (
+                <div className="flex items-center gap-3 shrink-0">
+                  <WeatherIcon code={hoje.weatherCode} lite />
+                  <div className="text-right">
+                    <div className="text-3xl font-bold leading-none text-amber-300">
+                      {Math.round(hoje.tempMax)}°
+                    </div>
+                    <div className="mt-0.5 text-xs text-amber-50/80">
+                      Mín {Math.round(hoje.tempMin)}° • Chuva {hoje.precipitationProbabilityMax ?? 0}%
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+            {hoje ? (
+              <div className="mt-1.5 flex items-center justify-between text-xs text-amber-50/80">
+                <span>
+                  Hoje ({formatarDia(hoje.date)}) • {hoje.weatherLabel}
+                </span>
+                <span>{atualizadoEm ? formatarAtualizacao(atualizadoEm) : ""}</span>
+              </div>
+            ) : null}
+          </div>
+
+          {carregando && !data ? (
+            <div className="flex flex-1 items-center justify-center rounded-2xl border border-amber-400/20 bg-[#21170d] text-sm text-amber-50/85">
+              Carregando previsão do tempo...
+            </div>
+          ) : erro && !data ? (
+            <div className="flex flex-1 items-center justify-center rounded-2xl border border-red-400/25 bg-[#2a1212] p-4 text-center text-sm text-red-100">
+              {erro}
+            </div>
+          ) : (
+            <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-hidden sm:grid-cols-2 lg:grid-cols-5">
+              {proximos.map((day) => (
+                <div
+                  key={day.date}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/20 bg-[#21170d] px-3 py-2 lg:flex-col lg:items-start lg:justify-between lg:p-3"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold uppercase tracking-[0.12em] text-amber-300/85">
+                      {formatarDia(day.date)}
+                    </div>
+                    <div className="truncate text-xs text-amber-50/85">{day.weatherLabel}</div>
+                    <div className="text-[11px] text-amber-50/65">
+                      Chuva {day.precipitationProbabilityMax ?? 0}%
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 lg:w-full lg:justify-between">
+                    <span className="text-xl font-bold text-amber-300">
+                      {Math.round(day.tempMax)}°
+                    </span>
+                    <span className="text-sm font-semibold text-amber-50/90">
+                      {Math.round(day.tempMin)}°
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="h-screen w-screen overflow-hidden bg-[radial-gradient(circle_at_top,_#fb923c_0%,_#f59e0b_28%,_#2a1708_58%,_#111827_100%)] text-white">
+    <div
+      className={`${rootSizeClass} overflow-hidden bg-[radial-gradient(circle_at_top,_#fb923c_0%,_#f59e0b_28%,_#2a1708_58%,_#111827_100%)] text-white`}
+    >
       <div className="flex h-full w-full flex-col gap-4 p-3 md:gap-5 md:p-5">
         <div className="rounded-[28px] border border-amber-300/20 bg-[linear-gradient(135deg,rgba(17,24,39,0.94),rgba(52,31,12,0.92))] px-6 py-5">
           <div className="flex items-start justify-between gap-4">

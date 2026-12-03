@@ -5,9 +5,16 @@ import Hls from "hls.js";
 import { useAppStore } from "@/lib/store";
 import type { Zone, ZoneTimelineBlock } from "@/lib/types";
 import { escolherLayoutAtivo } from "@/lib/playerRuntime";
-import { montarTickerTexto } from "@/lib/ticker";
-import { getInitialLiteMode, persistLiteMode } from "@/lib/device";
+import { escolherMensagemPonderada, montarTickerTexto } from "@/lib/ticker";
+import {
+  getInitialLiteMode,
+  getInitialTickerMode,
+  persistLiteMode,
+  persistTickerMode,
+  type TickerRenderMode,
+} from "@/lib/device";
 import { cacheMediaInBackground, getCachedMediaObjectUrl } from "@/lib/mediaCache";
+import { WeatherWidget } from "@/components/widgets/WeatherWidget";
 
 function useLoopingBlock(blocks: ZoneTimelineBlock[]) {
   const [index, setIndex] = useState(0);
@@ -283,6 +290,7 @@ const ZoneMedia = memo(function ZoneMedia({
     }
 
     const networkUrl = currentMedia.directUrl || currentMedia.publicUrl;
+    let backgroundCacheTimer: number | null = null;
 
     const resolve = async () => {
       const cachedUrl = await getCachedMediaObjectUrl(currentMedia.id);
@@ -297,7 +305,15 @@ const ZoneMedia = memo(function ZoneMedia({
         setResolvedSrc(cachedUrl);
       } else {
         setResolvedSrc(networkUrl);
-        void cacheMediaInBackground(currentMedia);
+        // No modo TV Box, aguarda a reprodução estabilizar antes de gravar no cache local
+        // para não disputar rede/CPU/eMMC com o decodificador de vídeo.
+        const delayMs = liteMode ? 6000 : 1000;
+        const maxBytes = liteMode ? 25 * 1024 * 1024 : undefined;
+        backgroundCacheTimer = window.setTimeout(() => {
+          if (!cancelled) {
+            void cacheMediaInBackground(currentMedia, { maxBytes });
+          }
+        }, delayMs);
       }
     };
 
@@ -305,8 +321,11 @@ const ZoneMedia = memo(function ZoneMedia({
 
     return () => {
       cancelled = true;
+      if (backgroundCacheTimer !== null) {
+        window.clearTimeout(backgroundCacheTimer);
+      }
     };
-  }, [blockId, mediaId]);
+  }, [blockId, liteMode, mediaId]);
 
   // Limpa qualquer Object URL ao desmontar o componente.
   useEffect(() => {
@@ -321,14 +340,16 @@ const ZoneMedia = memo(function ZoneMedia({
   // Pré-carrega a próxima mídia em segundo plano para o cache local.
   useEffect(() => {
     if (!nextMediaId) return;
+    const delayMs = liteMode ? 8000 : 1500;
+    const maxBytes = liteMode ? 25 * 1024 * 1024 : undefined;
     const timer = window.setTimeout(() => {
       const target = useAppStore.getState().midias.find((m) => m.id === nextMediaId);
       if (target) {
-        void cacheMediaInBackground(target);
+        void cacheMediaInBackground(target, { maxBytes });
       }
-    }, 1500);
+    }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [nextMediaId]);
+  }, [liteMode, nextMediaId]);
 
   // Timer de troca:
   // - Imagens: respeitam block.duracao normalmente.
@@ -431,6 +452,23 @@ const ZoneMedia = memo(function ZoneMedia({
   );
 });
 
+function parseInternalWeatherUrl(rawUrl: string) {
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl, "http://localhost");
+    if (parsed.pathname !== "/widget/tempo") return null;
+    const dias = Number(parsed.searchParams.get("dias") ?? "10");
+    return {
+      cidade: parsed.searchParams.get("cidade") ?? "Jaguariuna",
+      estado: parsed.searchParams.get("estado") ?? "SP",
+      pais: parsed.searchParams.get("pais") ?? "BR",
+      dias: Number.isFinite(dias) ? Math.max(1, Math.min(10, Math.round(dias))) : 10,
+    };
+  } catch {
+    return null;
+  }
+}
+
 const ZoneStream = memo(function ZoneStream({
   blocks,
   fitMode = "cover",
@@ -450,14 +488,11 @@ const ZoneStream = memo(function ZoneStream({
   }, [block, streamSources]);
 
   const rawUrl = streamSource?.url?.trim() || block?.streamUrl?.trim();
-  const url = useMemo(() => {
-    if (!rawUrl) return "";
-    if (!liteMode) return rawUrl;
-    if (rawUrl.startsWith("/widget/tempo") && !/[?&]lite=/.test(rawUrl)) {
-      return `${rawUrl}${rawUrl.includes("?") ? "&" : "?"}lite=1`;
-    }
-    return rawUrl;
-  }, [liteMode, rawUrl]);
+  const internalWeather = useMemo(
+    () => (rawUrl ? parseInternalWeatherUrl(rawUrl) : null),
+    [rawUrl],
+  );
+  const url = rawUrl ?? "";
 
   const volume = Math.max(0, Math.min(1, settings?.volume ?? 0.8));
   const muted = volume <= 0;
@@ -485,24 +520,32 @@ const ZoneStream = memo(function ZoneStream({
         enableWorker: true,
         lowLatencyMode: false,
         capLevelToPlayerSize: true,
-        maxBufferLength: liteMode ? 15 : 30,
-        maxMaxBufferLength: liteMode ? 25 : 60,
-        backBufferLength: 10,
+        startLevel: liteMode ? 0 : -1,
+        maxBufferLength: liteMode ? 25 : 30,
+        maxMaxBufferLength: liteMode ? 35 : 60,
+        backBufferLength: liteMode ? 8 : 10,
+        maxBufferHole: 0.5,
+        highBufferWatchdogPeriod: 3,
       });
 
       hls.loadSource(url);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
         if (liteMode && hls && data.levels.length > 1) {
-          let maxSafeLevel = -1;
+          let max540Level = -1;
+          let max720Level = -1;
           for (let i = 0; i < data.levels.length; i++) {
             const levelHeight = data.levels[i]?.height ?? 0;
+            if (levelHeight > 0 && levelHeight <= 540) {
+              max540Level = i;
+            }
             if (levelHeight > 0 && levelHeight <= 720) {
-              maxSafeLevel = i;
+              max720Level = i;
             }
           }
-          if (maxSafeLevel >= 0) {
-            hls.autoLevelCapping = maxSafeLevel;
+          const chosenCap = max540Level >= 0 ? max540Level : max720Level;
+          if (chosenCap >= 0) {
+            hls.autoLevelCapping = chosenCap;
           }
         }
         playVideo();
@@ -556,6 +599,21 @@ const ZoneStream = memo(function ZoneStream({
     );
   }
 
+  // Renderiza o widget interno de tempo diretamente na árvore React (sem <iframe> nem 2º Next.js na RAM).
+  if (internalWeather) {
+    return (
+      <WeatherWidget
+        key={block.id}
+        cidadeInicial={internalWeather.cidade}
+        estadoInicial={internalWeather.estado}
+        paisInicial={internalWeather.pais}
+        dias={internalWeather.dias}
+        lite={liteMode}
+        embedded
+      />
+    );
+  }
+
   if (isHls) {
     return (
       <div className="relative h-full w-full bg-black">
@@ -593,6 +651,7 @@ const ZoneStream = memo(function ZoneStream({
 const ZoneTicker = memo(function ZoneTicker({
   zone,
   blocks,
+  tickerMode = "scroll",
 }: {
   zone: {
     tickerFontePx?: number;
@@ -603,10 +662,13 @@ const ZoneTicker = memo(function ZoneTicker({
     tickerPaddingY?: number;
   };
   blocks: ZoneTimelineBlock[];
+  tickerMode?: TickerRenderMode;
 }) {
   const fontes = useAppStore((s) => s.fontesRss);
   const mensagens = useAppStore((s) => s.mensagensMarketing);
   const [texto, setTexto] = useState("");
+  const [itensSlide, setItensSlide] = useState<string[]>([]);
+  const [slideIndex, setSlideIndex] = useState(0);
   const [status, setStatus] = useState<string>("");
   const lastSignatureRef = useRef<string>("");
   const duracao = Math.max(10, Math.min(180, zone.tickerDuracaoSegundos ?? 60));
@@ -681,6 +743,26 @@ const ZoneTicker = memo(function ZoneTicker({
       const final =
         textoLocal || textoRss || fallbackMarketing || "Configure RSS e/ou Mensagens ⬢ ";
 
+      const nextSlides: string[] = [];
+      if (textosFixos.length) {
+        nextSlides.push(...textosFixos);
+      } else if (noticias.length) {
+        for (let i = 0; i < noticias.length; i++) {
+          nextSlides.push(noticias[i]);
+          if ((i + 1) % 2 === 0) {
+            const msg = escolherMensagemPonderada(mensagens);
+            if (msg) nextSlides.push(msg.texto.trim());
+          }
+        }
+      } else {
+        for (const m of mensagens) {
+          if (m.ativo && m.texto.trim()) nextSlides.push(m.texto.trim());
+        }
+      }
+      if (!nextSlides.length) {
+        nextSlides.push("Configure RSS e/ou Mensagens");
+      }
+
       let nextStatus = "";
       if (textoLocal) nextStatus = "Texto";
       else if (textoRss) nextStatus = `RSS (${noticias.length})`;
@@ -691,6 +773,8 @@ const ZoneTicker = memo(function ZoneTicker({
       if (alive) {
         lastSignatureRef.current = nextSignature;
         setTexto(final);
+        setItensSlide(nextSlides);
+        setSlideIndex(0);
         setStatus(nextStatus);
       }
     };
@@ -703,7 +787,17 @@ const ZoneTicker = memo(function ZoneTicker({
     };
   }, [mensagens, mensagensKey, rssUrlsKey, textosFixos, textosFixosKey]);
 
+  // No modo Slides (TV Box), alterna manchetes a cada 7s sem animação 60fps na GPU Mali-400.
   useEffect(() => {
+    if (tickerMode !== "slides" || itensSlide.length <= 1) return;
+    const interval = window.setInterval(() => {
+      setSlideIndex((prev) => (prev + 1) % itensSlide.length);
+    }, 7000);
+    return () => window.clearInterval(interval);
+  }, [itensSlide.length, tickerMode]);
+
+  useEffect(() => {
+    if (tickerMode === "slides") return;
     const gapPx = 48;
     const update = () => {
       const container = containerRef.current;
@@ -729,7 +823,41 @@ const ZoneTicker = memo(function ZoneTicker({
       window.removeEventListener("resize", update);
       ro?.disconnect();
     };
-  }, [duracao, texto, fontSize, padX, padY]);
+  }, [duracao, texto, fontSize, padX, padY, tickerMode]);
+
+  if (tickerMode === "slides") {
+    const currentText = itensSlide[slideIndex] ?? itensSlide[0] ?? texto ?? "";
+    return (
+      <div
+        className="relative flex h-full w-full items-center justify-between gap-4 overflow-hidden"
+        style={{
+          background,
+          color: textColor,
+          padding: `${padY}px ${padX}px`,
+          contain: "strict",
+        }}
+      >
+        <div
+          className="min-w-0 flex-1 truncate font-medium"
+          style={{ fontSize }}
+        >
+          {currentText || " "}
+        </div>
+        {itensSlide.length > 1 ? (
+          <div className="shrink-0 rounded bg-black/35 px-2 py-0.5 text-xs opacity-75">
+            {slideIndex + 1}/{itensSlide.length}
+          </div>
+        ) : null}
+        {(status.startsWith("Falha") ||
+          status === "Sem conteúdo" ||
+          status === "Carregando RSS...") && (
+          <div className="absolute right-2 top-2 rounded bg-black/60 px-2 py-1 text-[10px] text-white/80">
+            {status}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -820,6 +948,7 @@ export function PlayerStage() {
   const [timelines, setTimelines] = useState<Record<string, ZoneTimelineBlock[]>>({});
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [liteMode, setLiteMode] = useState(false);
+  const [tickerMode, setTickerMode] = useState<TickerRenderMode>("scroll");
 
   const layoutActivationRef = useRef<{
     layoutId: string | null;
@@ -828,7 +957,9 @@ export function PlayerStage() {
   } | null>(null);
 
   useEffect(() => {
-    setLiteMode(getInitialLiteMode());
+    const initialLite = getInitialLiteMode();
+    setLiteMode(initialLite);
+    setTickerMode(getInitialTickerMode(initialLite));
   }, []);
 
   useEffect(() => {
@@ -1037,6 +1168,17 @@ export function PlayerStage() {
     setLiteMode((prev) => {
       const next = !prev;
       persistLiteMode(next);
+      const nextTicker: TickerRenderMode = next ? "slides" : "scroll";
+      setTickerMode(nextTicker);
+      persistTickerMode(nextTicker);
+      return next;
+    });
+  };
+
+  const toggleTickerMode = () => {
+    setTickerMode((prev) => {
+      const next: TickerRenderMode = prev === "slides" ? "scroll" : "slides";
+      persistTickerMode(next);
       return next;
     });
   };
@@ -1080,7 +1222,11 @@ export function PlayerStage() {
               }}
             >
               {z.modoExibicao === "ticker" ? (
-                <ZoneTicker zone={z} blocks={timelines[z.id] ?? []} />
+                <ZoneTicker
+                  zone={z}
+                  blocks={timelines[z.id] ?? []}
+                  tickerMode={tickerMode}
+                />
               ) : z.modoExibicao === "stream" ? (
                 <ZoneStream
                   blocks={timelines[z.id] ?? []}
@@ -1098,13 +1244,20 @@ export function PlayerStage() {
           ))}
 
           {!isFullscreen && (
-            <div className="absolute right-4 top-4 z-50 flex items-center gap-2">
+            <div className="absolute right-4 top-4 z-50 flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={toggleLiteMode}
                 className="rounded-lg border border-white/20 bg-black/75 px-3 py-2 text-xs font-semibold text-white"
               >
                 Modo TV Box: {liteMode ? "ON" : "OFF"}
+              </button>
+              <button
+                type="button"
+                onClick={toggleTickerMode}
+                className="rounded-lg border border-white/20 bg-black/75 px-3 py-2 text-xs font-semibold text-white"
+              >
+                RSS: {tickerMode === "slides" ? "Manchetes" : "Rolagem"}
               </button>
               <button
                 type="button"
