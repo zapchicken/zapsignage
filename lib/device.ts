@@ -54,8 +54,8 @@ export function persistLiteMode(enabled: boolean) {
 const TICKER_MODE_STORAGE_KEY = "zap_player_ticker_mode";
 export type TickerRenderMode = "slides" | "scroll";
 
-export function getInitialTickerMode(liteMode: boolean): TickerRenderMode {
-  if (typeof window === "undefined") return liteMode ? "slides" : "scroll";
+export function getInitialTickerMode(): TickerRenderMode {
+  if (typeof window === "undefined") return "scroll";
   try {
     const params = new URLSearchParams(window.location.search);
     const param = params.get("ticker");
@@ -67,7 +67,7 @@ export function getInitialTickerMode(liteMode: boolean): TickerRenderMode {
   } catch {
     // Ignore storage/search errors.
   }
-  return liteMode ? "slides" : "scroll";
+  return "scroll";
 }
 
 export function persistTickerMode(mode: TickerRenderMode) {

@@ -949,6 +949,7 @@ export function PlayerStage() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [liteMode, setLiteMode] = useState(false);
   const [tickerMode, setTickerMode] = useState<TickerRenderMode>("scroll");
+  const [syncVersion, setSyncVersion] = useState(0);
 
   const layoutActivationRef = useRef<{
     layoutId: string | null;
@@ -957,21 +958,22 @@ export function PlayerStage() {
   } | null>(null);
 
   useEffect(() => {
-    const initialLite = getInitialLiteMode();
-    setLiteMode(initialLite);
-    setTickerMode(getInitialTickerMode(initialLite));
+    setLiteMode(getInitialLiteMode());
+    setTickerMode(getInitialTickerMode());
   }, []);
 
   useEffect(() => {
     void hidratar();
   }, [hidratar]);
 
-  // Sincroniza configurações e renova URLs assinadas do R2 a cada 15 minutos sem interromper o player.
+  // Sincroniza programação (layouts, zonas, agendamentos, emergência, mídias e timelines) a cada 60s sem interromper o player.
   useEffect(() => {
     if (!hidratado) return;
     const interval = window.setInterval(() => {
-      void recarregarSilencioso();
-    }, 15 * 60 * 1000);
+      void recarregarSilencioso().finally(() => {
+        setSyncVersion((v) => v + 1);
+      });
+    }, 60 * 1000);
     return () => window.clearInterval(interval);
   }, [hidratado, recarregarSilencioso]);
 
@@ -1122,7 +1124,7 @@ export function PlayerStage() {
     let alive = true;
     const run = async () => {
       if (!layoutId) {
-        setTimelines({});
+        setTimelines((prev) => (Object.keys(prev).length === 0 ? prev : {}));
         return;
       }
       const entries: Record<string, ZoneTimelineBlock[]> = {};
@@ -1136,13 +1138,34 @@ export function PlayerStage() {
               : all.filter((b) => b.tipo === "media");
         entries[z.id] = filtrados.sort((a, b) => a.ordem - b.ordem);
       }
-      if (alive) setTimelines(entries);
+      if (!alive) return;
+      setTimelines((prev) => {
+        const prevKeys = Object.keys(prev);
+        const nextKeys = Object.keys(entries);
+        const sameZones =
+          prevKeys.length === nextKeys.length &&
+          nextKeys.every((key) => key in prev);
+        if (sameZones) {
+          let changed = false;
+          const merged: Record<string, ZoneTimelineBlock[]> = {};
+          for (const key of nextKeys) {
+            if (JSON.stringify(prev[key]) === JSON.stringify(entries[key])) {
+              merged[key] = prev[key];
+            } else {
+              merged[key] = entries[key];
+              changed = true;
+            }
+          }
+          return changed ? merged : prev;
+        }
+        return entries;
+      });
     };
     void run();
     return () => {
       alive = false;
     };
-  }, [layoutId, zonasDoLayoutKey, carregarTimelineZona]);
+  }, [layoutId, zonasDoLayoutKey, syncVersion, carregarTimelineZona]);
 
   useEffect(() => {
     if (!hidratado || !settings?.iniciarTelaCheia) return;
@@ -1168,9 +1191,6 @@ export function PlayerStage() {
     setLiteMode((prev) => {
       const next = !prev;
       persistLiteMode(next);
-      const nextTicker: TickerRenderMode = next ? "slides" : "scroll";
-      setTickerMode(nextTicker);
-      persistTickerMode(nextTicker);
       return next;
     });
   };

@@ -16,6 +16,7 @@ import {
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, GripVertical } from "lucide-react";
 import { CSS } from "@dnd-kit/utilities";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -85,13 +86,21 @@ function SortableRow({
         transition,
       }}
       className={[
-        "rounded-xl border border-border bg-card",
+        "flex items-stretch rounded-xl border border-border bg-card touch-pan-y",
         isDragging ? "opacity-70" : "",
       ].join(" ")}
-      {...attributes}
-      {...listeners}
     >
-      {children}
+      <button
+        type="button"
+        aria-label="Arrastar para reordenar"
+        title="Arrastar para reordenar"
+        className="flex shrink-0 cursor-grab items-center justify-center border-r border-border/60 px-2.5 text-foreground/55 hover:bg-muted active:cursor-grabbing touch-none"
+        {...attributes}
+        {...listeners}
+      >
+        <GripVertical className="h-4 w-4" />
+      </button>
+      <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
 }
@@ -239,6 +248,46 @@ export default function TimelinesPage() {
     }));
     setBlocks(next);
   };
+
+  const moverBloco = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= blocks.length) return;
+    const next = arrayMove(blocks, index, target).map((b, idx) => ({
+      ...b,
+      ordem: idx + 1,
+    }));
+    setBlocks(next);
+  };
+
+  const moverGlobalItem = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= globalItems.length) return;
+    const next = arrayMove(globalItems, index, target).map((b, idx) => ({
+      ...b,
+      ordem: idx + 1,
+    }));
+    setGlobalItems(next);
+  };
+
+  // Facilita rolagem com controle remoto de TV Box (setas / PageUp / PageDown) quando fora de campos de texto.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "select" || tag === "textarea") return;
+
+      if (event.key === "ArrowDown" || event.key === "PageDown") {
+        event.preventDefault();
+        window.scrollBy({ top: event.key === "PageDown" ? 420 : 220, behavior: "smooth" });
+      } else if (event.key === "ArrowUp" || event.key === "PageUp") {
+        event.preventDefault();
+        window.scrollBy({ top: event.key === "PageUp" ? -420 : -220, behavior: "smooth" });
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const atualizarBloco = (id: string, patch: Partial<ZoneTimelineBlock>) => {
     setBlocks((prev) =>
@@ -587,7 +636,7 @@ export default function TimelinesPage() {
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
               <SortableContext items={blocks.map((b) => b.id)} strategy={verticalListSortingStrategy}>
                 <div className="flex flex-col gap-2">
-                  {blocks.map((b) => (
+                  {blocks.map((b, blockIndex) => (
                     <SortableRow key={b.id} id={b.id}>
                       <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="min-w-0">
@@ -732,7 +781,27 @@ export default function TimelinesPage() {
                             )}
                           </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label="Mover bloco para cima"
+                            title="Mover para cima"
+                            disabled={blockIndex === 0}
+                            onClick={() => moverBloco(blockIndex, -1)}
+                          >
+                            <ArrowUp className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label="Mover bloco para baixo"
+                            title="Mover para baixo"
+                            disabled={blockIndex === blocks.length - 1}
+                            onClick={() => moverBloco(blockIndex, 1)}
+                          >
+                            <ArrowDown className="h-4 w-4" />
+                          </Button>
                           <Button
                             size="sm"
                             variant="ghost"
@@ -810,7 +879,7 @@ export default function TimelinesPage() {
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEndGlobal}>
             <SortableContext items={globalItems.map((b) => b.id)} strategy={verticalListSortingStrategy}>
               <div className="flex flex-col gap-2">
-                {globalItems.map((it) => (
+                {globalItems.map((it, globalIndex) => (
                   <SortableRow key={it.id} id={it.id}>
                     <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0">
@@ -821,7 +890,7 @@ export default function TimelinesPage() {
                           Duração: {it.duracao}s
                         </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-2">
+                      <div className="flex shrink-0 items-center gap-1.5">
                         <Input
                           className="w-28"
                           value={String(it.duracao)}
@@ -831,6 +900,26 @@ export default function TimelinesPage() {
                           }}
                           inputMode="numeric"
                         />
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label="Mover layout para cima"
+                          title="Mover para cima"
+                          disabled={globalIndex === 0}
+                          onClick={() => moverGlobalItem(globalIndex, -1)}
+                        >
+                          <ArrowUp className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label="Mover layout para baixo"
+                          title="Mover para baixo"
+                          disabled={globalIndex === globalItems.length - 1}
+                          onClick={() => moverGlobalItem(globalIndex, 1)}
+                        >
+                          <ArrowDown className="h-4 w-4" />
+                        </Button>
                         <Button
                           size="sm"
                           variant="ghost"
@@ -852,6 +941,27 @@ export default function TimelinesPage() {
           </DndContext>
         </div>
       </Card>
+
+      <div className="fixed bottom-4 right-4 z-40 flex flex-col gap-2">
+        <button
+          type="button"
+          aria-label="Rolar página para cima"
+          title="Subir página"
+          onClick={() => window.scrollBy({ top: -320, behavior: "smooth" })}
+          className="flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card/95 text-foreground shadow-lg hover:bg-muted"
+        >
+          <ChevronUp className="h-5 w-5" />
+        </button>
+        <button
+          type="button"
+          aria-label="Rolar página para baixo"
+          title="Descer página"
+          onClick={() => window.scrollBy({ top: 320, behavior: "smooth" })}
+          className="flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card/95 text-foreground shadow-lg hover:bg-muted"
+        >
+          <ChevronDown className="h-5 w-5" />
+        </button>
+      </div>
     </div>
   );
 }
