@@ -27,10 +27,12 @@ export async function GET(_request: Request, { params }: Params) {
     return NextResponse.json({ erro: "Mídia não encontrada." }, { status: 404 });
   }
 
-  const url = await getR2SignedReadUrl({ key: media.r2_key });
+  const url = await getR2SignedReadUrl({
+    key: media.r2_key,
+    expiresIn: 60 * 60 * 6,
+  });
   const redirect = NextResponse.redirect(url, { status: 307 });
-  redirect.headers.set("Cache-Control", "private, no-store");
-  redirect.headers.set("Vary", "Range");
+  redirect.headers.set("Cache-Control", "private, max-age=1800");
   return redirect;
 }
 

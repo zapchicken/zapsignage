@@ -61,7 +61,7 @@ async function getVideoDurationSeconds(media: MediaItem | null | undefined) {
       finish(Math.ceil(video.duration));
     };
     video.onerror = () => finish(null);
-    video.src = media.publicUrl;
+    video.src = media.directUrl || media.publicUrl;
   });
 
   videoDurationCache.set(media.id, pending);

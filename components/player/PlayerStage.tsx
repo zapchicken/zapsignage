@@ -1,35 +1,31 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
 import { useAppStore } from "@/lib/store";
 import type { Zone, ZoneTimelineBlock } from "@/lib/types";
 import { escolherLayoutAtivo } from "@/lib/playerRuntime";
 import { montarTickerTexto } from "@/lib/ticker";
+import { getInitialLiteMode, persistLiteMode } from "@/lib/device";
+import { cacheMediaInBackground, getCachedMediaObjectUrl } from "@/lib/mediaCache";
 
-function useLoopingBlock(
-  blocks: ZoneTimelineBlock[],
-  durationOverride?: { blockId: string; seconds: number } | null,
-) {
+function useLoopingBlock(blocks: ZoneTimelineBlock[]) {
   const [index, setIndex] = useState(0);
+  const blocksKey = blocks.map((b) => b.id).join(",");
 
   useEffect(() => {
     setIndex(0);
-  }, [blocks.map((b) => b.id).join(",")]);
+  }, [blocksKey]);
 
   useEffect(() => {
-    if (!blocks.length) return;
+    if (blocks.length <= 1) return;
     const current = blocks[index] ?? blocks[0];
-    const effectiveDuration =
-      durationOverride && durationOverride.blockId === current.id
-        ? durationOverride.seconds
-        : current.duracao;
-    const ms = Math.max(1, effectiveDuration || 1) * 1000;
+    const ms = Math.max(1, current.duracao || 1) * 1000;
     const t = window.setTimeout(() => {
       setIndex((i) => (i + 1) % blocks.length);
     }, ms);
     return () => window.clearTimeout(t);
-  }, [blocks, durationOverride, index]);
+  }, [blocks, blocksKey, index]);
 
   return blocks[index] ?? null;
 }
@@ -55,7 +51,12 @@ function rectanglesOverlap(
   a: Pick<Zone, "posX" | "posY" | "width" | "height">,
   b: Pick<Zone, "posX" | "posY" | "width" | "height">,
 ) {
-  return a.posX < zoneRight(b) && zoneRight(a) > b.posX && a.posY < zoneBottom(b) && zoneBottom(a) > b.posY;
+  return (
+    a.posX < zoneRight(b) &&
+    zoneRight(a) > b.posX &&
+    a.posY < zoneBottom(b) &&
+    zoneBottom(a) > b.posY
+  );
 }
 
 function getAutomaticAvailableArea(zones: Zone[]) {
@@ -163,7 +164,9 @@ async function buscarTitulosRss(url: string) {
     cache: "no-store",
   });
   const data = (await res.json()) as unknown;
-  if (!data || typeof data !== "object") return { titulos: [] as string[], erro: "Resposta inválida." };
+  if (!data || typeof data !== "object") {
+    return { titulos: [] as string[], erro: "Resposta inválida." };
+  }
   const v = data as Record<string, unknown>;
   if (v.ok !== true) {
     const erro = typeof v.erro === "string" ? v.erro : "Falha ao buscar RSS.";
@@ -174,84 +177,213 @@ async function buscarTitulosRss(url: string) {
   return { titulos };
 }
 
-function ZoneMedia({
+function getTransitionAnimationClass(efeito: string | undefined, liteMode: boolean) {
+  if (liteMode) return "";
+  switch (efeito) {
+    case "fade":
+      return "animate-[fadeIn_.35s_ease-out]";
+    case "slide":
+      return "animate-[slideInLeft_.45s_cubic-bezier(.2,.8,.2,1)]";
+    case "slideRight":
+      return "animate-[slideInRight_.45s_cubic-bezier(.2,.8,.2,1)]";
+    case "slideUp":
+      return "animate-[slideInUp_.45s_cubic-bezier(.2,.8,.2,1)]";
+    case "slideDown":
+      return "animate-[slideInDown_.45s_cubic-bezier(.2,.8,.2,1)]";
+    case "zoomIn":
+      return "animate-[zoomIn_.45s_cubic-bezier(.2,.8,.2,1)]";
+    case "zoomOut":
+      return "animate-[zoomOut_.45s_cubic-bezier(.2,.8,.2,1)]";
+    case "flipX":
+      return "animate-[flipInX_.6s_cubic-bezier(.2,.8,.2,1)]";
+    case "flipY":
+      return "animate-[flipInY_.6s_cubic-bezier(.2,.8,.2,1)]";
+    case "rotateIn":
+      return "animate-[rotateIn_.55s_cubic-bezier(.2,.8,.2,1)]";
+    case "blurIn":
+      return "animate-[blurIn_.55s_ease-out]";
+    case "wipe":
+      return "animate-[wipeIn_.55s_cubic-bezier(.2,.8,.2,1)]";
+    default:
+      return "animate-[fadeIn_.35s_ease-out]";
+  }
+}
+
+const ZoneMedia = memo(function ZoneMedia({
   blocks,
   fitMode = "cover",
+  liteMode = false,
 }: {
   blocks: ZoneTimelineBlock[];
   fitMode?: "cover" | "contain";
+  liteMode?: boolean;
 }) {
   const midias = useAppStore((s) => s.midias);
   const settings = useAppStore((s) => s.player);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [durationOverride, setDurationOverride] = useState<{
-    blockId: string;
-    seconds: number;
-  } | null>(null);
-  const block = useLoopingBlock(blocks, durationOverride);
+
+  const [index, setIndex] = useState(0);
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
+  const [videoDurationSeconds, setVideoDurationSeconds] = useState<number | null>(null);
+  const objectUrlRef = useRef<string | null>(null);
+
+  const blocksKey = useMemo(() => blocks.map((b) => b.id).join(","), [blocks]);
+
+  useEffect(() => {
+    setIndex(0);
+  }, [blocksKey]);
+
+  const block = blocks[index] ?? blocks[0] ?? null;
+  const blockId = block?.id ?? null;
+  const blockDuracao = block?.duracao ?? 0;
   const media = useMemo(() => {
     if (!block?.mediaId) return null;
     return midias.find((m) => m.id === block.mediaId) ?? null;
   }, [block, midias]);
-  const url = media?.publicUrl ?? null;
+  const mediaId = media?.id ?? null;
+  const mediaTipo = media?.tipo ?? null;
+
+  const nextMediaId = useMemo(() => {
+    if (blocks.length <= 1) return null;
+    const nextBlock = blocks[(index + 1) % blocks.length];
+    return nextBlock?.mediaId ?? null;
+  }, [blocks, index]);
+
+  const advanceToNext = useCallback(() => {
+    if (blocks.length <= 1) return;
+    setIndex((current) => (current + 1) % blocks.length);
+  }, [blocks.length]);
+
+  const isSingleVideo = blocks.length === 1 && mediaTipo === "video";
   const volume = Math.max(0, Math.min(1, settings?.volume ?? 0.8));
   const muted = volume <= 0;
-  const efeito = settings?.efeitoTransicao ?? "fade";
-  const anim = (() => {
-    switch (efeito) {
-      case "fade":
-        return "animate-[fadeIn_.35s_ease-out]";
-      case "slide":
-        return "animate-[slideInLeft_.45s_cubic-bezier(.2,.8,.2,1)]";
-      case "slideRight":
-        return "animate-[slideInRight_.45s_cubic-bezier(.2,.8,.2,1)]";
-      case "slideUp":
-        return "animate-[slideInUp_.45s_cubic-bezier(.2,.8,.2,1)]";
-      case "slideDown":
-        return "animate-[slideInDown_.45s_cubic-bezier(.2,.8,.2,1)]";
-      case "zoomIn":
-        return "animate-[zoomIn_.45s_cubic-bezier(.2,.8,.2,1)]";
-      case "zoomOut":
-        return "animate-[zoomOut_.45s_cubic-bezier(.2,.8,.2,1)]";
-      case "flipX":
-        return "animate-[flipInX_.6s_cubic-bezier(.2,.8,.2,1)]";
-      case "flipY":
-        return "animate-[flipInY_.6s_cubic-bezier(.2,.8,.2,1)]";
-      case "rotateIn":
-        return "animate-[rotateIn_.55s_cubic-bezier(.2,.8,.2,1)]";
-      case "blurIn":
-        return "animate-[blurIn_.55s_ease-out]";
-      case "wipe":
-        return "animate-[wipeIn_.55s_cubic-bezier(.2,.8,.2,1)]";
-      default:
-        return "animate-[fadeIn_.35s_ease-out]";
-    }
-  })();
+  const anim = getTransitionAnimationClass(settings?.efeitoTransicao, liteMode);
 
+  // Resolve URL estável (Cache API local -> URL direta R2 -> /api/media/[id])
+  // Só troca quando mudar o bloco ou a mídia, evitando reiniciar o vídeo em sync de fundo.
   useEffect(() => {
-    setDurationOverride(null);
-  }, [block?.id]);
+    let cancelled = false;
+    const currentMedia = mediaId
+      ? useAppStore.getState().midias.find((m) => m.id === mediaId) ?? null
+      : null;
+
+    const revokeCurrentObjectUrl = () => {
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
+    };
+
+    setVideoDurationSeconds(null);
+
+    if (!blockId || !currentMedia) {
+      revokeCurrentObjectUrl();
+      setResolvedSrc(null);
+      return;
+    }
+
+    const networkUrl = currentMedia.directUrl || currentMedia.publicUrl;
+
+    const resolve = async () => {
+      const cachedUrl = await getCachedMediaObjectUrl(currentMedia.id);
+      if (cancelled) {
+        if (cachedUrl) URL.revokeObjectURL(cachedUrl);
+        return;
+      }
+
+      revokeCurrentObjectUrl();
+      if (cachedUrl) {
+        objectUrlRef.current = cachedUrl;
+        setResolvedSrc(cachedUrl);
+      } else {
+        setResolvedSrc(networkUrl);
+        void cacheMediaInBackground(currentMedia);
+      }
+    };
+
+    void resolve();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [blockId, mediaId]);
+
+  // Limpa qualquer Object URL ao desmontar o componente.
+  useEffect(() => {
+    return () => {
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  // Pré-carrega a próxima mídia em segundo plano para o cache local.
+  useEffect(() => {
+    if (!nextMediaId) return;
+    const timer = window.setTimeout(() => {
+      const target = useAppStore.getState().midias.find((m) => m.id === nextMediaId);
+      if (target) {
+        void cacheMediaInBackground(target);
+      }
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [nextMediaId]);
+
+  // Timer de troca:
+  // - Imagens: respeitam block.duracao normalmente.
+  // - Vídeos com múltiplos blocos: avançam principalmente por onEnded; este timer é apenas fallback de segurança.
+  // - Vídeo único: usa loop nativo do <video>, sem desmontar/remontar.
+  useEffect(() => {
+    if (!blockId || !mediaTipo || blocks.length <= 1) return;
+
+    if (mediaTipo === "imagem") {
+      const ms = Math.max(1, blockDuracao || 5) * 1000;
+      const timer = window.setTimeout(advanceToNext, ms);
+      return () => window.clearTimeout(timer);
+    }
+
+    const expectedDuration = Math.max(blockDuracao || 10, videoDurationSeconds ?? 0);
+    const watchdogMs = (expectedDuration + 25) * 1000;
+    const watchdog = window.setTimeout(advanceToNext, watchdogMs);
+    return () => window.clearTimeout(watchdog);
+  }, [advanceToNext, blockDuracao, blockId, blocks.length, mediaTipo, videoDurationSeconds]);
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || media?.tipo !== "video") return;
+    if (!video || mediaTipo !== "video" || !resolvedSrc) return;
     video.volume = volume;
     video.muted = muted;
     void video.play().catch(() => {});
-  }, [block?.id, media?.tipo, muted, volume]);
+  }, [blockId, mediaTipo, muted, resolvedSrc, volume]);
 
   const handleLoadedMetadata = () => {
     const video = videoRef.current;
-    if (!video || !block) return;
-    if (!Number.isFinite(video.duration) || video.duration <= 0) return;
-    setDurationOverride({
-      blockId: block.id,
-      // Arredonda para cima para evitar cortar o final do clipe.
-      seconds: Math.ceil(video.duration),
-    });
+    if (!video) return;
+    if (Number.isFinite(video.duration) && video.duration > 0) {
+      setVideoDurationSeconds(Math.ceil(video.duration));
+    }
   };
 
-  if (!block || !media || !url) {
+  const handleMediaError = () => {
+    const currentMedia = mediaId
+      ? useAppStore.getState().midias.find((m) => m.id === mediaId) ?? null
+      : null;
+    if (!currentMedia) return;
+    if (resolvedSrc !== currentMedia.publicUrl) {
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
+      setResolvedSrc(currentMedia.publicUrl);
+      return;
+    }
+    if (blocks.length > 1) {
+      window.setTimeout(advanceToNext, 1000);
+    }
+  };
+
+  if (!block || !media || !resolvedSrc) {
     return (
       <div className="flex h-full w-full items-center justify-center text-sm text-foreground/72">
         Sem conteúdo
@@ -263,26 +395,33 @@ function ZoneMedia({
     return (
       <video
         ref={videoRef}
-        key={block.id}
-        src={url}
+        key={`${block.id}:${media.id}`}
+        src={resolvedSrc}
         className={[
           "h-full w-full bg-black",
           fitMode === "contain" ? "object-contain" : "object-cover",
-          anim,
+          isSingleVideo ? "" : anim,
         ].join(" ")}
         onLoadedMetadata={handleLoadedMetadata}
+        onEnded={isSingleVideo ? undefined : advanceToNext}
+        onError={handleMediaError}
+        preload="auto"
+        loop={isSingleVideo}
         muted={muted}
         autoPlay
         playsInline
+        disablePictureInPicture
       />
     );
   }
 
   return (
     <img
-      key={block.id}
-      src={url}
+      key={`${block.id}:${media.id}`}
+      src={resolvedSrc}
       alt={media.nome}
+      decoding="async"
+      onError={handleMediaError}
       className={[
         "h-full w-full bg-black",
         fitMode === "contain" ? "object-contain" : "object-cover",
@@ -290,14 +429,16 @@ function ZoneMedia({
       ].join(" ")}
     />
   );
-}
+});
 
-function ZoneStream({
+const ZoneStream = memo(function ZoneStream({
   blocks,
   fitMode = "cover",
+  liteMode = false,
 }: {
   blocks: ZoneTimelineBlock[];
   fitMode?: "cover" | "contain";
+  liteMode?: boolean;
 }) {
   const settings = useAppStore((s) => s.player);
   const streamSources = useAppStore((s) => s.streamSources);
@@ -306,8 +447,18 @@ function ZoneStream({
   const streamSource = useMemo(() => {
     if (!block?.streamSourceId) return null;
     return streamSources.find((item) => item.id === block.streamSourceId) ?? null;
-  }, [block?.streamSourceId, streamSources]);
-  const url = streamSource?.url?.trim() || block?.streamUrl?.trim();
+  }, [block, streamSources]);
+
+  const rawUrl = streamSource?.url?.trim() || block?.streamUrl?.trim();
+  const url = useMemo(() => {
+    if (!rawUrl) return "";
+    if (!liteMode) return rawUrl;
+    if (rawUrl.startsWith("/widget/tempo") && !/[?&]lite=/.test(rawUrl)) {
+      return `${rawUrl}${rawUrl.includes("?") ? "&" : "?"}lite=1`;
+    }
+    return rawUrl;
+  }, [liteMode, rawUrl]);
+
   const volume = Math.max(0, Math.min(1, settings?.volume ?? 0.8));
   const muted = volume <= 0;
   const [erro, setErro] = useState<string>("");
@@ -332,12 +483,30 @@ function ZoneStream({
     if (Hls.isSupported()) {
       hls = new Hls({
         enableWorker: true,
-        lowLatencyMode: true,
+        lowLatencyMode: false,
+        capLevelToPlayerSize: true,
+        maxBufferLength: liteMode ? 15 : 30,
+        maxMaxBufferLength: liteMode ? 25 : 60,
+        backBufferLength: 10,
       });
 
       hls.loadSource(url);
       hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, playVideo);
+      hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
+        if (liteMode && hls && data.levels.length > 1) {
+          let maxSafeLevel = -1;
+          for (let i = 0; i < data.levels.length; i++) {
+            const levelHeight = data.levels[i]?.height ?? 0;
+            if (levelHeight > 0 && levelHeight <= 720) {
+              maxSafeLevel = i;
+            }
+          }
+          if (maxSafeLevel >= 0) {
+            hls.autoLevelCapping = maxSafeLevel;
+          }
+        }
+        playVideo();
+      });
       hls.on(Hls.Events.ERROR, (_, data) => {
         if (!data.fatal) return;
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
@@ -370,7 +539,7 @@ function ZoneStream({
         hls?.destroy();
       }
     };
-  }, [block?.id, isHls, muted, url, volume]);
+  }, [block?.id, isHls, liteMode, muted, url, volume]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -393,10 +562,14 @@ function ZoneStream({
         <video
           ref={videoRef}
           key={block.id}
-          className={["h-full w-full bg-black", fitMode === "contain" ? "object-contain" : "object-cover"].join(" ")}
+          className={[
+            "h-full w-full bg-black",
+            fitMode === "contain" ? "object-contain" : "object-cover",
+          ].join(" ")}
           autoPlay
           muted={muted}
           playsInline
+          disablePictureInPicture
         />
         {erro ? (
           <div className="absolute inset-0 flex items-center justify-center bg-black/70 px-4 text-center text-sm text-white/80">
@@ -411,13 +584,13 @@ function ZoneStream({
     <iframe
       key={block.id}
       src={url}
-      className="h-full w-full"
+      className="h-full w-full border-0"
       allow="autoplay; fullscreen"
     />
   );
-}
+});
 
-function ZoneTicker({
+const ZoneTicker = memo(function ZoneTicker({
   zone,
   blocks,
 }: {
@@ -435,6 +608,7 @@ function ZoneTicker({
   const mensagens = useAppStore((s) => s.mensagensMarketing);
   const [texto, setTexto] = useState("");
   const [status, setStatus] = useState<string>("");
+  const lastSignatureRef = useRef<string>("");
   const duracao = Math.max(10, Math.min(180, zone.tickerDuracaoSegundos ?? 60));
   const containerRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -458,16 +632,29 @@ function ZoneTicker({
     return out;
   }, [blocks]);
 
+  const rssUrlsKey = useMemo(() => {
+    return rssIds
+      .map((id) => fontes.find((f) => f.id === id))
+      .filter((f): f is NonNullable<typeof f> => Boolean(f && f.ativo))
+      .map((f) => f.url)
+      .join("|");
+  }, [fontes, rssIds]);
+
+  const mensagensKey = useMemo(() => {
+    return mensagens
+      .filter((m) => m.ativo && m.texto.trim())
+      .map((m) => `${m.id}:${m.peso}:${m.texto.trim()}`)
+      .join("|");
+  }, [mensagens]);
+
+  const textosFixosKey = textosFixos.join("|");
+
   useEffect(() => {
     let alive = true;
 
     const run = async () => {
-      if (alive) setStatus("Carregando RSS...");
-      const urls = rssIds
-        .map((id) => fontes.find((f) => f.id === id))
-        .filter(Boolean)
-        .filter((f) => f!.ativo)
-        .map((f) => f!.url);
+      if (alive && !lastSignatureRef.current) setStatus("Carregando RSS...");
+      const urls = rssUrlsKey ? rssUrlsKey.split("|").filter(Boolean) : [];
 
       const noticias: string[] = [];
       const erros: string[] = [];
@@ -475,6 +662,12 @@ function ZoneTicker({
         const res = await buscarTitulosRss(u);
         noticias.push(...res.titulos);
         if (res.erro) erros.push(res.erro);
+      }
+
+      // Evita recriar a string com Math.random() quando nada mudou, eliminando saltos no ticker.
+      const nextSignature = `${textosFixosKey}::${noticias.join("||")}::${mensagensKey}`;
+      if (nextSignature === lastSignatureRef.current && lastSignatureRef.current) {
+        return;
       }
 
       const textoRss = montarTickerTexto({
@@ -485,7 +678,8 @@ function ZoneTicker({
 
       const textoLocal = textosFixos.length ? `${textosFixos.join(" ⬢ ")} ⬢ ` : "";
       const fallbackMarketing = montarTickerTexto({ noticias: [], mensagens });
-      const final = textoLocal || textoRss || fallbackMarketing || "Configure RSS e/ou Mensagens ⬢ ";
+      const final =
+        textoLocal || textoRss || fallbackMarketing || "Configure RSS e/ou Mensagens ⬢ ";
 
       let nextStatus = "";
       if (textoLocal) nextStatus = "Texto";
@@ -495,18 +689,19 @@ function ZoneTicker({
       if (!textoRss && urls.length && erros.length) nextStatus = `Falha RSS (${erros[0]})`;
 
       if (alive) {
+        lastSignatureRef.current = nextSignature;
         setTexto(final);
         setStatus(nextStatus);
       }
     };
 
     void run();
-    const t = window.setInterval(run, 30_000);
+    const t = window.setInterval(run, 120_000);
     return () => {
       alive = false;
       window.clearInterval(t);
     };
-  }, [rssIds.join(","), fontes, mensagens, textosFixos.join("|")]);
+  }, [mensagens, mensagensKey, rssUrlsKey, textosFixos, textosFixosKey]);
 
   useEffect(() => {
     const gapPx = 48;
@@ -539,7 +734,12 @@ function ZoneTicker({
   return (
     <div
       className="relative h-full w-full overflow-hidden"
-      style={{ background, color: textColor, padding: `${padY}px ${padX}px` }}
+      style={{
+        background,
+        color: textColor,
+        padding: `${padY}px ${padX}px`,
+        contain: "layout paint style",
+      }}
     >
       <div ref={containerRef} className="absolute inset-0 flex items-center overflow-hidden">
         <div className="whitespace-nowrap" style={{ fontSize }}>
@@ -575,10 +775,10 @@ function ZoneTicker({
       <style jsx>{`
         @keyframes ticker {
           0% {
-            transform: translateX(0);
+            transform: translate3d(0, 0, 0);
           }
           100% {
-            transform: translateX(calc(var(--ticker-distance) * -1));
+            transform: translate3d(calc(var(--ticker-distance) * -1), 0, 0);
           }
         }
         @keyframes fadeIn {
@@ -592,12 +792,19 @@ function ZoneTicker({
       `}</style>
     </div>
   );
-}
+});
+
+type ActiveStageState = {
+  layoutId: string | null;
+  origem: string;
+  visibleZoneIdsKey: string;
+};
 
 export function PlayerStage() {
   const hidratar = useAppStore((s) => s.hidratar);
+  const recarregarSilencioso = useAppStore((s) => s.recarregarSilencioso);
   const hidratado = useAppStore((s) => s.hidratado);
-  const layouts = useAppStore((s) => s.layouts);
+  const erroPainel = useAppStore((s) => s.erroPainel);
   const zonas = useAppStore((s) => s.zonas);
   const timelineGlobal = useAppStore((s) => s.timelineGlobal);
   const agendamentos = useAppStore((s) => s.agendamentos);
@@ -605,13 +812,15 @@ export function PlayerStage() {
   const carregarTimelineZona = useAppStore((s) => s.carregarTimelineZona);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const [layoutId, setLayoutId] = useState<string | null>(null);
-  const [origem, setOrigem] = useState<string>("vazio");
-  const [duracaoLayoutSegundos, setDuracaoLayoutSegundos] = useState<number | null>(null);
-  const [tempoDecorridoNoLayoutSegundos, setTempoDecorridoNoLayoutSegundos] = useState(0);
-  const [tempoDecorridoLayoutLocalSegundos, setTempoDecorridoLayoutLocalSegundos] = useState(0);
+  const [stageState, setStageState] = useState<ActiveStageState>({
+    layoutId: null,
+    origem: "vazio",
+    visibleZoneIdsKey: "",
+  });
   const [timelines, setTimelines] = useState<Record<string, ZoneTimelineBlock[]>>({});
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [liteMode, setLiteMode] = useState(false);
+
   const layoutActivationRef = useRef<{
     layoutId: string | null;
     origem: string;
@@ -619,9 +828,23 @@ export function PlayerStage() {
   } | null>(null);
 
   useEffect(() => {
+    setLiteMode(getInitialLiteMode());
+  }, []);
+
+  useEffect(() => {
     void hidratar();
   }, [hidratar]);
 
+  // Sincroniza configurações e renova URLs assinadas do R2 a cada 15 minutos sem interromper o player.
+  useEffect(() => {
+    if (!hidratado) return;
+    const interval = window.setInterval(() => {
+      void recarregarSilencioso();
+    }, 15 * 60 * 1000);
+    return () => window.clearInterval(interval);
+  }, [hidratado, recarregarSilencioso]);
+
+  // Verifica layout ativo e zonas programadas sem forçar re-render quando nada mudou.
   useEffect(() => {
     if (!hidratado || !settings) return;
     const tick = () => {
@@ -632,6 +855,7 @@ export function PlayerStage() {
         timelineGlobal,
         agendamentos,
       });
+
       const currentActivation = layoutActivationRef.current;
       const changed =
         !currentActivation ||
@@ -647,18 +871,51 @@ export function PlayerStage() {
       }
 
       const ativadoEmMs = layoutActivationRef.current?.ativadoEmMs ?? agora.getTime();
-      setLayoutId(chosen.layoutId);
-      setOrigem(chosen.origem);
-      setDuracaoLayoutSegundos(chosen.duracaoLayoutSegundos);
-      setTempoDecorridoNoLayoutSegundos(chosen.tempoDecorridoNoLayoutSegundos);
-      setTempoDecorridoLayoutLocalSegundos(
-        chosen.layoutId ? Math.max(0, Math.floor((agora.getTime() - ativadoEmMs) / 1000)) : 0,
-      );
+      const localElapsed = chosen.layoutId
+        ? Math.max(0, Math.floor((agora.getTime() - ativadoEmMs) / 1000))
+        : 0;
+      const referenceSeconds =
+        chosen.origem === "timelineGlobal"
+          ? chosen.tempoDecorridoNoLayoutSegundos
+          : localElapsed;
+
+      const visibleZoneIdsKey = chosen.layoutId
+        ? zonas
+            .filter((z) => z.layoutId === chosen.layoutId)
+            .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0))
+            .filter((zone) =>
+              isProgrammedZoneVisible({
+                zone,
+                layoutDurationSeconds: chosen.duracaoLayoutSegundos,
+                referenceSeconds,
+              }),
+            )
+            .map((z) => z.id)
+            .join(",")
+        : "";
+
+      setStageState((prev) => {
+        if (
+          prev.layoutId === chosen.layoutId &&
+          prev.origem === chosen.origem &&
+          prev.visibleZoneIdsKey === visibleZoneIdsKey
+        ) {
+          return prev;
+        }
+        return {
+          layoutId: chosen.layoutId,
+          origem: chosen.origem,
+          visibleZoneIdsKey,
+        };
+      });
     };
+
     tick();
     const t = window.setInterval(tick, 1000);
     return () => window.clearInterval(t);
-  }, [hidratado, settings, timelineGlobal, agendamentos]);
+  }, [hidratado, settings, timelineGlobal, agendamentos, zonas]);
+
+  const layoutId = stageState.layoutId;
 
   const zonasDoLayout = useMemo(() => {
     if (!layoutId) return [];
@@ -668,20 +925,11 @@ export function PlayerStage() {
       .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
   }, [zonas, layoutId]);
 
-  const referenceSeconds =
-    origem === "timelineGlobal" ? tempoDecorridoNoLayoutSegundos : tempoDecorridoLayoutLocalSegundos;
-
-  const zonasVisiveis = useMemo(
-    () =>
-      zonasDoLayout.filter((zone) =>
-        isProgrammedZoneVisible({
-          zone,
-          layoutDurationSeconds: duracaoLayoutSegundos,
-          referenceSeconds,
-        }),
-      ),
-    [duracaoLayoutSegundos, referenceSeconds, zonasDoLayout],
-  );
+  const zonasVisiveis = useMemo(() => {
+    if (!stageState.visibleZoneIdsKey) return [];
+    const visibleSet = new Set(stageState.visibleZoneIdsKey.split(","));
+    return zonasDoLayout.filter((zone) => visibleSet.has(zone.id));
+  }, [stageState.visibleZoneIdsKey, zonasDoLayout]);
 
   const overlayZones = useMemo(
     () => zonasVisiveis.filter((zone) => zone.reorganizaOutrasZonas),
@@ -726,10 +974,17 @@ export function PlayerStage() {
             ...zone,
             ...automaticGeometry,
           },
-          fitMode: geometryChanged(zone, automaticGeometry) ? ("contain" as const) : ("cover" as const),
+          fitMode: geometryChanged(zone, automaticGeometry)
+            ? ("contain" as const)
+            : ("cover" as const),
         };
       }),
     [availableArea, overlayAtivo, overlayZones, zonasVisiveis],
+  );
+
+  const zonasDoLayoutKey = useMemo(
+    () => zonasDoLayout.map((z) => z.id).join(","),
+    [zonasDoLayout],
   );
 
   useEffect(() => {
@@ -756,7 +1011,7 @@ export function PlayerStage() {
     return () => {
       alive = false;
     };
-  }, [layoutId, zonasDoLayout.map((z) => z.id).join(","), carregarTimelineZona]);
+  }, [layoutId, zonasDoLayoutKey, carregarTimelineZona]);
 
   useEffect(() => {
     if (!hidratado || !settings?.iniciarTelaCheia) return;
@@ -778,14 +1033,28 @@ export function PlayerStage() {
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
 
-  const layoutNome = useMemo(() => {
-    if (!layoutId) return null;
-    return layouts.find((l) => l.id === layoutId)?.nome ?? null;
-  }, [layouts, layoutId]);
+  const toggleLiteMode = () => {
+    setLiteMode((prev) => {
+      const next = !prev;
+      persistLiteMode(next);
+      return next;
+    });
+  };
 
   return (
     <div ref={stageRef} className="fixed inset-0 bg-black">
-      {!hidratado || !settings ? (
+      {erroPainel && !hidratado ? (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center text-sm text-white/80">
+          <div>{erroPainel}</div>
+          <button
+            type="button"
+            onClick={() => void hidratar()}
+            className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-black"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      ) : !hidratado || !settings ? (
         <div className="flex h-full w-full items-center justify-center text-sm text-foreground/72">
           Carregando...
         </div>
@@ -816,29 +1085,38 @@ export function PlayerStage() {
                 <ZoneStream
                   blocks={timelines[z.id] ?? []}
                   fitMode={fitMode}
+                  liteMode={liteMode}
                 />
               ) : (
                 <ZoneMedia
                   blocks={timelines[z.id] ?? []}
                   fitMode={fitMode}
+                  liteMode={liteMode}
                 />
               )}
             </div>
           ))}
 
           {!isFullscreen && (
-            <button
-              type="button"
-              onClick={() => stageRef.current?.requestFullscreen?.()}
-              className="absolute right-4 top-4 rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-black"
-            >
-              Entrar em tela cheia
-            </button>
+            <div className="absolute right-4 top-4 z-50 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleLiteMode}
+                className="rounded-lg border border-white/20 bg-black/75 px-3 py-2 text-xs font-semibold text-white"
+              >
+                Modo TV Box: {liteMode ? "ON" : "OFF"}
+              </button>
+              <button
+                type="button"
+                onClick={() => stageRef.current?.requestFullscreen?.()}
+                className="rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-black"
+              >
+                Entrar em tela cheia
+              </button>
+            </div>
           )}
         </div>
       )}
     </div>
   );
 }
-
-

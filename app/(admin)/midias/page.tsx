@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Film, Play } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -35,37 +36,98 @@ function formatBytes(value: number) {
   return `${size >= 100 ? size.toFixed(0) : size >= 10 ? size.toFixed(1) : size.toFixed(2)} ${units[unitIndex]}`;
 }
 
+function formatDuration(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "-";
+  const total = Math.round(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return mins > 0 ? `${mins}m ${String(secs).padStart(2, "0")}s` : `${secs}s`;
+}
+
 function MediaPreview({ item }: { item: MediaItem }) {
+  const [src, setSrc] = useState(item.directUrl || item.publicUrl);
+
+  useEffect(() => {
+    setSrc(item.directUrl || item.publicUrl);
+  }, [item.directUrl, item.publicUrl]);
+
   if (item.tipo === "video") {
     return (
-      <video
-        src={item.publicUrl}
-        className="h-full w-full object-cover"
-        muted
-        playsInline
-      />
+      <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[linear-gradient(135deg,#18181b,#09090b)] text-white/85">
+        <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/20 bg-white/10">
+          <Play className="h-5 w-5 fill-current" />
+        </div>
+        <div className="flex items-center gap-1.5 text-xs font-medium text-white/70">
+          <Film className="h-3.5 w-3.5" />
+          <span>Vídeo • clique para reproduzir</span>
+        </div>
+      </div>
     );
   }
-  return <img src={item.publicUrl} alt={item.nome} className="h-full w-full object-cover" />;
+
+  return (
+    <img
+      src={src}
+      alt={item.nome}
+      loading="lazy"
+      decoding="async"
+      onError={() => {
+        if (src !== item.publicUrl) setSrc(item.publicUrl);
+      }}
+      className="h-full w-full object-cover"
+    />
+  );
 }
 
 function MediaModal({ item, onClose }: { item: MediaItem; onClose: () => void }) {
+  const [src, setSrc] = useState(item.directUrl || item.publicUrl);
+  const [videoInfo, setVideoInfo] = useState<{
+    width: number;
+    height: number;
+    duration: number;
+  } | null>(null);
+
+  useEffect(() => {
+    setSrc(item.directUrl || item.publicUrl);
+    setVideoInfo(null);
+  }, [item.directUrl, item.id, item.publicUrl]);
+
+  const highResWarning =
+    videoInfo !== null && (videoInfo.width > 1280 || videoInfo.height > 720);
+
   return (
     <Modal open onClose={onClose} title={item.nome}>
       <div className="flex flex-col gap-4">
         <div className="aspect-video overflow-hidden rounded-xl border border-border bg-black">
           {item.tipo === "video" ? (
             <video
-              src={item.publicUrl}
+              key={src}
+              src={src}
               className="h-full w-full object-contain"
               controls
+              preload="auto"
               playsInline
+              disablePictureInPicture
+              onLoadedMetadata={(e) => {
+                const v = e.currentTarget;
+                setVideoInfo({
+                  width: v.videoWidth || 0,
+                  height: v.videoHeight || 0,
+                  duration: Number.isFinite(v.duration) ? v.duration : 0,
+                });
+              }}
+              onError={() => {
+                if (src !== item.publicUrl) setSrc(item.publicUrl);
+              }}
             />
           ) : null}
           {item.tipo === "imagem" ? (
             <img
-              src={item.publicUrl}
+              src={src}
               alt={item.nome}
+              onError={() => {
+                if (src !== item.publicUrl) setSrc(item.publicUrl);
+              }}
               className="h-full w-full object-contain"
             />
           ) : null}
@@ -77,6 +139,7 @@ function MediaModal({ item, onClose }: { item: MediaItem; onClose: () => void })
             </div>
             <div className="mt-1 font-semibold">
               {item.tipo === "video" ? "Vídeo" : "Imagem"}
+              {item.mimeType ? ` (${item.mimeType})` : ""}
             </div>
           </div>
           <div className="rounded-xl border border-border bg-muted p-3 text-sm">
@@ -87,6 +150,36 @@ function MediaModal({ item, onClose }: { item: MediaItem; onClose: () => void })
               {item.tags.length ? item.tags.join(", ") : "-"}
             </div>
           </div>
+          {item.tipo === "video" && videoInfo ? (
+            <div className="rounded-xl border border-border bg-muted p-3 text-sm sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold text-foreground/72">
+                    Diagnóstico do vídeo
+                  </div>
+                  <div className="mt-1 font-semibold">
+                    {videoInfo.width > 0 && videoInfo.height > 0
+                      ? `${videoInfo.width}×${videoInfo.height}`
+                      : "Resolução indisponível"}{" "}
+                    • Duração: {formatDuration(videoInfo.duration)}
+                  </div>
+                </div>
+                <a
+                  href={src}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold hover:bg-muted"
+                >
+                  Abrir arquivo direto
+                </a>
+              </div>
+              {highResWarning ? (
+                <div className="mt-2 text-xs text-accent-2">
+                  Resolução acima de 720p: em TV Box antiga (ex.: TX2), prefira MP4 H.264 720p a 30 fps para evitar travamentos.
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </div>
     </Modal>
@@ -346,7 +439,7 @@ export default function MidiasPage() {
           ))}
           {!filtradas.length && (
             <div className="col-span-full rounded-xl border border-dashed border-border bg-muted p-8 text-center text-sm text-foreground/72">
-              Nenhuma mídia encontrada. Clique em "Adicionar Mídia".
+              Nenhuma mídia encontrada. Clique em &quot;Adicionar Mídia&quot;.
             </div>
           )}
         </div>
@@ -358,5 +451,3 @@ export default function MidiasPage() {
     </div>
   );
 }
-
-

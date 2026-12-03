@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { detectLowPowerDevice } from "@/lib/device";
 import { useAppStore } from "@/lib/store";
 
 function Stat({ label, value }: { label: string; value: number }) {
@@ -24,10 +25,14 @@ export default function DashboardPage() {
   const fontesRss = useAppStore((s) => s.fontesRss);
   const [ultimaAtualizacao, setUltimaAtualizacao] = useState<string>("");
   const [previewKey, setPreviewKey] = useState(0);
-  const [previewState, setPreviewState] = useState<"running" | "paused" | "stopped">("running");
+  const [isLowPower, setIsLowPower] = useState(false);
+  const [previewState, setPreviewState] = useState<"running" | "paused" | "stopped">("paused");
 
   useEffect(() => {
     setUltimaAtualizacao(new Date().toLocaleTimeString("pt-BR"));
+    const lowPower = detectLowPowerDevice();
+    setIsLowPower(lowPower);
+    setPreviewState(lowPower ? "paused" : "running");
   }, []);
 
   return (
@@ -40,7 +45,7 @@ export default function DashboardPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Link href="/player" target="_blank">
+          <Link href="/player" target={isLowPower ? undefined : "_blank"}>
             <Button variant="primary">Ir para Player</Button>
           </Link>
           <Link href="/layouts">
@@ -84,7 +89,11 @@ export default function DashboardPage() {
 
         <Card
           title="Preview Atual"
-          description="Execução real do player dentro do painel"
+          description={
+            isLowPower
+              ? "Pausado automaticamente em TV Box/dispositivo leve para economizar memória"
+              : "Execução real do player dentro do painel"
+          }
           actions={
             <div className="flex flex-wrap gap-2">
               <Button
@@ -123,22 +132,29 @@ export default function DashboardPage() {
                     allow="autoplay; fullscreen"
                   />
                 ) : (
-                  <div className="flex h-full items-center justify-center text-sm text-white/80">
-                    {previewState === "paused"
-                      ? "Preview pausado"
-                      : "Preview parado"}
+                  <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center text-sm text-white/80">
+                    <div>
+                      {previewState === "paused"
+                        ? "Preview pausado"
+                        : "Preview parado"}
+                    </div>
+                    {isLowPower ? (
+                      <div className="text-xs text-white/60">
+                        Na TV Box, clique em &quot;Ir para Player&quot; acima para exibir em tela cheia sem gastar RAM dupla.
+                      </div>
+                    ) : null}
                   </div>
                 )}
                 <Link
                   href="/player"
-                  target="_blank"
-                  rel="noreferrer"
+                  target={isLowPower ? undefined : "_blank"}
+                  rel={isLowPower ? undefined : "noreferrer"}
                   className="absolute inset-0 z-10"
-                  aria-label="Abrir player em nova aba"
-                  title="Abrir player em nova aba"
+                  aria-label="Abrir player"
+                  title="Abrir player"
                 />
                 <div className="pointer-events-none absolute bottom-3 right-3 z-20 rounded-full bg-black/70 px-3 py-1 text-xs font-semibold text-white">
-                  Clique para abrir em nova aba
+                  {isLowPower ? "Clique para abrir o Player" : "Clique para abrir em nova aba"}
                 </div>
               </>
             ) : (
@@ -152,5 +168,3 @@ export default function DashboardPage() {
     </div>
   );
 }
-
-

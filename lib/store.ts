@@ -58,6 +58,7 @@ type AppState = {
   player: PlayerSettings | null;
 
   hidratar: () => Promise<void>;
+  recarregarSilencioso: () => Promise<void>;
 
   criarMidia: (input: {
     file: File;
@@ -167,6 +168,27 @@ export const useAppStore = create<AppState>((set, get) => ({
         erroPainel:
           error instanceof Error ? error.message : "Falha ao carregar os dados do painel.",
       });
+    }
+  },
+
+  recarregarSilencioso: async () => {
+    try {
+      const bootstrap = await loadBootstrapData();
+      set({
+        midias: bootstrap.midias,
+        fontesRss: bootstrap.fontesRss,
+        streamSources: bootstrap.streamSources,
+        mensagensMarketing: bootstrap.mensagensMarketing,
+        layouts: bootstrap.layouts,
+        zonas: bootstrap.zonas,
+        timelineGlobal: bootstrap.timelineGlobal,
+        agendamentos: bootstrap.agendamentos,
+        player: bootstrap.player,
+        hidratado: true,
+        erroPainel: null,
+      });
+    } catch (error) {
+      console.error("Falha ao sincronizar dados em segundo plano", error);
     }
   },
 

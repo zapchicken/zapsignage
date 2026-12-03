@@ -9,6 +9,7 @@ export type MediaItem = {
   ativo: boolean;
   r2Key: string;
   publicUrl: string;
+  directUrl?: string;
   createdAt: number;
 };
 

@@ -1,7 +1,7 @@
 import { DeleteObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { NextResponse } from "next/server";
 import { requireAdminSessionJson } from "@/lib/admin-auth";
-import { getR2Bucket, getR2Client } from "@/lib/r2";
+import { getR2Bucket, getR2Client, getR2SignedReadUrl } from "@/lib/r2";
 import { getSupabaseServerClient } from "@/lib/supabase-server";
 
 type MediaRow = {
@@ -89,6 +89,10 @@ export async function POST(request: Request) {
   }
 
   const media = data as MediaRow;
+  const directUrl = await getR2SignedReadUrl({
+    key: media.r2_key,
+    expiresIn: 60 * 60 * 6,
+  }).catch(() => undefined);
 
   return NextResponse.json({
     id: media.id,
@@ -99,6 +103,7 @@ export async function POST(request: Request) {
     ativo: media.ativo,
     r2Key: media.r2_key,
     publicUrl: media.public_url,
+    directUrl,
     createdAt: new Date(media.created_at).getTime(),
   });
 }

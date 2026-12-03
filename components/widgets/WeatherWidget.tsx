@@ -162,7 +162,7 @@ export function WeatherWidget({
   return (
     <div className="h-screen w-screen overflow-hidden bg-[radial-gradient(circle_at_top,_#fb923c_0%,_#f59e0b_28%,_#2a1708_58%,_#111827_100%)] text-white">
       <div className="flex h-full w-full flex-col gap-4 p-3 md:gap-5 md:p-5">
-        <div className="rounded-[28px] border border-amber-300/20 bg-[linear-gradient(135deg,rgba(17,24,39,0.9),rgba(52,31,12,0.88))] px-6 py-5 shadow-[0_20px_80px_rgba(17,24,39,0.35)] backdrop-blur-sm">
+        <div className="rounded-[28px] border border-amber-300/20 bg-[linear-gradient(135deg,rgba(17,24,39,0.94),rgba(52,31,12,0.92))] px-6 py-5">
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="text-xs font-semibold uppercase tracking-[0.28em] text-amber-200/85">
@@ -194,7 +194,7 @@ export function WeatherWidget({
           <div className="flex min-h-0 flex-1 flex-col gap-4 md:gap-5">
             {hoje && (
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.45fr_.85fr]">
-                <div className="rounded-[28px] border border-amber-300/15 bg-[linear-gradient(180deg,rgba(17,24,39,0.86),rgba(36,23,10,0.88))] p-6 shadow-[0_12px_40px_rgba(17,24,39,0.28)] backdrop-blur-sm xl:min-h-72">
+                <div className="rounded-[28px] border border-amber-300/15 bg-[linear-gradient(180deg,rgba(17,24,39,0.92),rgba(36,23,10,0.92))] p-6 xl:min-h-72">
                   <div className="flex items-center gap-4">
                     <div className="scale-125 md:scale-150">
                       <WeatherIcon code={hoje.weatherCode} />
@@ -233,7 +233,7 @@ export function WeatherWidget({
                   </div>
                 </div>
 
-                <div className="rounded-[28px] border border-amber-300/15 bg-[linear-gradient(180deg,rgba(17,24,39,0.86),rgba(36,23,10,0.88))] p-6 shadow-[0_12px_40px_rgba(17,24,39,0.28)] backdrop-blur-sm xl:min-h-72">
+                <div className="rounded-[28px] border border-amber-300/15 bg-[linear-gradient(180deg,rgba(17,24,39,0.92),rgba(36,23,10,0.92))] p-6 xl:min-h-72">
                   <div className="text-sm uppercase tracking-[0.24em] text-amber-200/75 md:text-base">
                     Resumo
                   </div>
@@ -262,7 +262,7 @@ export function WeatherWidget({
               {(data?.forecast ?? []).map((day) => (
                 <div
                   key={day.date}
-                  className="flex h-full flex-col rounded-[24px] border border-amber-300/15 bg-[linear-gradient(180deg,rgba(17,24,39,0.84),rgba(45,27,11,0.84))] p-4 shadow-[0_10px_28px_rgba(17,24,39,0.22)] backdrop-blur-sm md:p-5"
+                  className="flex h-full flex-col rounded-[24px] border border-amber-300/15 bg-[linear-gradient(180deg,rgba(17,24,39,0.9),rgba(45,27,11,0.9))] p-4 md:p-5"
                 >
                   <div className="text-sm font-semibold uppercase tracking-[0.16em] text-amber-200/75 md:text-base">
                     {formatarDia(day.date)}

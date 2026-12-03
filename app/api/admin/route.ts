@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdminSessionJson } from "@/lib/admin-auth";
+import { getR2SignedReadUrl } from "@/lib/r2";
 import { getSupabaseServerClient } from "@/lib/supabase-server";
 import type {
   Layout,
@@ -131,7 +132,7 @@ type PlayerSettingsRow = {
   layout_emergencia_id: string | null;
 };
 
-function mediaFromRow(row: MediaRow): MediaItem {
+function mediaFromRow(row: MediaRow, directUrl?: string): MediaItem {
   return {
     id: row.id,
     nome: row.nome,
@@ -141,6 +142,7 @@ function mediaFromRow(row: MediaRow): MediaItem {
     ativo: row.ativo,
     r2Key: row.r2_key,
     publicUrl: row.public_url,
+    directUrl,
     createdAt: new Date(row.created_at).getTime(),
   };
 }
@@ -323,8 +325,21 @@ export async function GET() {
       validLayoutIds,
     );
 
+    const mediaRows = mediaRes.data as MediaRow[];
+    const midias = await Promise.all(
+      mediaRows.map(async (row) => {
+        const directUrl = row.r2_key
+          ? await getR2SignedReadUrl({
+              key: row.r2_key,
+              expiresIn: 60 * 60 * 6,
+            }).catch(() => undefined)
+          : undefined;
+        return mediaFromRow(row, directUrl);
+      }),
+    );
+
     return NextResponse.json({
-      midias: (mediaRes.data as MediaRow[]).map(mediaFromRow),
+      midias,
       fontesRss: (rssRes.data as RssSourceRow[]).map(rssFromRow),
       streamSources: (streamRes.data as StreamSourceRow[]).map(streamFromRow),
       mensagensMarketing: (marketingRes.data as MarketingMessageRow[]).map(marketingFromRow),
