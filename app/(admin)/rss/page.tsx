@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Switch } from "@/components/ui/Switch";
+import { Modal } from "@/components/ui/Modal";
 import { useAppStore } from "@/lib/store";
 import type { RssSource } from "@/lib/types";
 
@@ -39,6 +40,7 @@ export default function RssPage() {
   const [testandoId, setTestandoId] = useState<string | null>(null);
   const [resultadoTeste, setResultadoTeste] = useState<string[] | null>(null);
   const [erroTeste, setErroTeste] = useState<string | null>(null);
+  const [excluindoFonte, setExcluindoFonte] = useState<RssSource | null>(null);
 
   const filtradas = useMemo(() => {
     const b = busca.trim().toLowerCase();
@@ -142,7 +144,7 @@ export default function RssPage() {
                       >
                         {testandoId === f.id ? "Testando..." : "Testar"}
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={() => void removerFonte(f.id)}>
+                      <Button size="sm" variant="ghost" onClick={() => setExcluindoFonte(f)}>
                         Excluir
                       </Button>
                     </div>
@@ -175,6 +177,34 @@ export default function RssPage() {
           </div>
         )}
       </Card>
+
+      <Modal
+        open={Boolean(excluindoFonte)}
+        onClose={() => setExcluindoFonte(null)}
+        title="Confirmar Exclusão"
+      >
+        <div className="flex flex-col gap-5">
+          <p className="text-sm text-foreground/84">
+            Tem certeza que deseja excluir a fonte RSS{" "}
+            <span className="font-semibold">{excluindoFonte?.nome}</span>?
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setExcluindoFonte(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              onClick={async () => {
+                if (!excluindoFonte) return;
+                await removerFonte(excluindoFonte.id);
+                setExcluindoFonte(null);
+              }}
+            >
+              Excluir
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

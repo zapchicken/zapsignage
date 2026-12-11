@@ -1,16 +1,15 @@
-"use client";
-
-import { useEffect, useState } from "react";
+import { redirect } from "next/navigation";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { isAdminSessionValid } from "@/lib/admin-auth";
 
-export default function Layout({ children }: { children: React.ReactNode }) {
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  if (!mounted) return null;
+export default async function AdminLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const authenticated = await isAdminSessionValid();
+  if (!authenticated) {
+    redirect("/acesso?next=/dashboard");
+  }
   return <AdminShell>{children}</AdminShell>;
 }
-

@@ -2,9 +2,22 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
-import { useAppStore } from "@/lib/store";
-import type { Zone, ZoneTimelineBlock } from "@/lib/types";
+import type {
+  MarketingMessage,
+  MediaItem,
+  PlayerSettings,
+  RssSource,
+  StreamSource,
+  Zone,
+  ZoneTimelineBlock,
+} from "@/lib/types";
 import { escolherLayoutAtivo } from "@/lib/playerRuntime";
+import {
+  fetchPlayerBootstrap,
+  loadPlayerSnapshot,
+  savePlayerSnapshot,
+  type PlayerBootstrapPayload,
+} from "@/lib/playerData";
 import { escolherMensagemPonderada, montarTickerTexto } from "@/lib/ticker";
 import {
   getInitialLiteMode,
@@ -218,16 +231,22 @@ function getTransitionAnimationClass(efeito: string | undefined, liteMode: boole
 
 const ZoneMedia = memo(function ZoneMedia({
   blocks,
+  midias,
+  settings,
   fitMode = "cover",
   liteMode = false,
 }: {
   blocks: ZoneTimelineBlock[];
+  midias: MediaItem[];
+  settings: PlayerSettings | null;
   fitMode?: "cover" | "contain";
   liteMode?: boolean;
 }) {
-  const midias = useAppStore((s) => s.midias);
-  const settings = useAppStore((s) => s.player);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const midiasRef = useRef<MediaItem[]>(midias);
+  useEffect(() => {
+    midiasRef.current = midias;
+  }, [midias]);
 
   const [index, setIndex] = useState(0);
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
@@ -245,7 +264,7 @@ const ZoneMedia = memo(function ZoneMedia({
   const blockDuracao = block?.duracao ?? 0;
   const media = useMemo(() => {
     if (!block?.mediaId) return null;
-    return midias.find((m) => m.id === block.mediaId) ?? null;
+    return midias.find((m) => m.id === block.mediaId && m.ativo) ?? null;
   }, [block, midias]);
   const mediaId = media?.id ?? null;
   const mediaTipo = media?.tipo ?? null;
@@ -271,7 +290,7 @@ const ZoneMedia = memo(function ZoneMedia({
   useEffect(() => {
     let cancelled = false;
     const currentMedia = mediaId
-      ? useAppStore.getState().midias.find((m) => m.id === mediaId) ?? null
+      ? midiasRef.current.find((m) => m.id === mediaId && m.ativo) ?? null
       : null;
 
     const revokeCurrentObjectUrl = () => {
@@ -343,7 +362,7 @@ const ZoneMedia = memo(function ZoneMedia({
     const delayMs = liteMode ? 8000 : 1500;
     const maxBytes = liteMode ? 25 * 1024 * 1024 : undefined;
     const timer = window.setTimeout(() => {
-      const target = useAppStore.getState().midias.find((m) => m.id === nextMediaId);
+      const target = midiasRef.current.find((m) => m.id === nextMediaId && m.ativo);
       if (target) {
         void cacheMediaInBackground(target, { maxBytes });
       }
@@ -388,7 +407,7 @@ const ZoneMedia = memo(function ZoneMedia({
 
   const handleMediaError = () => {
     const currentMedia = mediaId
-      ? useAppStore.getState().midias.find((m) => m.id === mediaId) ?? null
+      ? midiasRef.current.find((m) => m.id === mediaId) ?? null
       : null;
     if (!currentMedia) return;
     if (resolvedSrc !== currentMedia.publicUrl) {
@@ -471,15 +490,17 @@ function parseInternalWeatherUrl(rawUrl: string) {
 
 const ZoneStream = memo(function ZoneStream({
   blocks,
+  settings,
+  streamSources,
   fitMode = "cover",
   liteMode = false,
 }: {
   blocks: ZoneTimelineBlock[];
+  settings: PlayerSettings | null;
+  streamSources: StreamSource[];
   fitMode?: "cover" | "contain";
   liteMode?: boolean;
 }) {
-  const settings = useAppStore((s) => s.player);
-  const streamSources = useAppStore((s) => s.streamSources);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const block = useLoopingBlock(blocks);
   const streamSource = useMemo(() => {
@@ -651,6 +672,8 @@ const ZoneStream = memo(function ZoneStream({
 const ZoneTicker = memo(function ZoneTicker({
   zone,
   blocks,
+  fontes,
+  mensagens,
   tickerMode = "scroll",
 }: {
   zone: {
@@ -662,10 +685,10 @@ const ZoneTicker = memo(function ZoneTicker({
     tickerPaddingY?: number;
   };
   blocks: ZoneTimelineBlock[];
+  fontes: RssSource[];
+  mensagens: MarketingMessage[];
   tickerMode?: TickerRenderMode;
 }) {
-  const fontes = useAppStore((s) => s.fontesRss);
-  const mensagens = useAppStore((s) => s.mensagensMarketing);
   const [texto, setTexto] = useState("");
   const [itensSlide, setItensSlide] = useState<string[]>([]);
   const [slideIndex, setSlideIndex] = useState(0);
@@ -928,16 +951,33 @@ type ActiveStageState = {
   visibleZoneIdsKey: string;
 };
 
+function mergeTimelines(
+  prev: Record<string, ZoneTimelineBlock[]>,
+  next: Record<string, ZoneTimelineBlock[]>,
+) {
+  const prevKeys = Object.keys(prev);
+  const nextKeys = Object.keys(next);
+  const sameZones =
+    prevKeys.length === nextKeys.length && nextKeys.every((key) => key in prev);
+  if (!sameZones) return next;
+
+  let changed = false;
+  const merged: Record<string, ZoneTimelineBlock[]> = {};
+  for (const key of nextKeys) {
+    if (JSON.stringify(prev[key]) === JSON.stringify(next[key])) {
+      merged[key] = prev[key];
+    } else {
+      merged[key] = next[key];
+      changed = true;
+    }
+  }
+  return changed ? merged : prev;
+}
+
 export function PlayerStage() {
-  const hidratar = useAppStore((s) => s.hidratar);
-  const recarregarSilencioso = useAppStore((s) => s.recarregarSilencioso);
-  const hidratado = useAppStore((s) => s.hidratado);
-  const erroPainel = useAppStore((s) => s.erroPainel);
-  const zonas = useAppStore((s) => s.zonas);
-  const timelineGlobal = useAppStore((s) => s.timelineGlobal);
-  const agendamentos = useAppStore((s) => s.agendamentos);
-  const settings = useAppStore((s) => s.player);
-  const carregarTimelineZona = useAppStore((s) => s.carregarTimelineZona);
+  const [data, setData] = useState<PlayerBootstrapPayload | null>(null);
+  const [timelines, setTimelines] = useState<Record<string, ZoneTimelineBlock[]>>({});
+  const [erroPlayer, setErroPlayer] = useState<string | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [stageState, setStageState] = useState<ActiveStageState>({
@@ -945,11 +985,9 @@ export function PlayerStage() {
     origem: "vazio",
     visibleZoneIdsKey: "",
   });
-  const [timelines, setTimelines] = useState<Record<string, ZoneTimelineBlock[]>>({});
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [liteMode, setLiteMode] = useState(false);
   const [tickerMode, setTickerMode] = useState<TickerRenderMode>("scroll");
-  const [syncVersion, setSyncVersion] = useState(0);
 
   const layoutActivationRef = useRef<{
     layoutId: string | null;
@@ -957,25 +995,76 @@ export function PlayerStage() {
     ativadoEmMs: number;
   } | null>(null);
 
+  const applyPayload = useCallback((payload: PlayerBootstrapPayload) => {
+    setData(payload);
+    setTimelines((prev) => mergeTimelines(prev, payload.timelinesByZone));
+    setErroPlayer(null);
+  }, []);
+
+  const sincronizar = useCallback(
+    async (silencioso = false) => {
+      try {
+        const token =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search).get("token")
+            : null;
+        const payload = await fetchPlayerBootstrap(token);
+        applyPayload(payload);
+        savePlayerSnapshot(payload);
+      } catch (error) {
+        if (!silencioso) {
+          setErroPlayer(
+            error instanceof Error
+              ? error.message
+              : "Falha ao carregar a programação do player.",
+          );
+        } else {
+          console.error("Falha ao sincronizar o player em segundo plano", error);
+        }
+      }
+    },
+    [applyPayload],
+  );
+
   useEffect(() => {
     setLiteMode(getInitialLiteMode());
     setTickerMode(getInitialTickerMode());
-  }, []);
 
-  useEffect(() => {
-    void hidratar();
-  }, [hidratar]);
+    // Carrega último snapshot salvo localmente para boot imediato mesmo se a internet estiver fora.
+    const cached = loadPlayerSnapshot();
+    if (cached) {
+      applyPayload(cached);
+    }
 
-  // Sincroniza programação (layouts, zonas, agendamentos, emergência, mídias e timelines) a cada 60s sem interromper o player.
+    void sincronizar(Boolean(cached));
+  }, [applyPayload, sincronizar]);
+
+  // Sincroniza programação (layouts, zonas, agendamentos, emergência, mídias e timelines) em 1 única requisição a cada 60s.
   useEffect(() => {
-    if (!hidratado) return;
     const interval = window.setInterval(() => {
-      void recarregarSilencioso().finally(() => {
-        setSyncVersion((v) => v + 1);
-      });
+      void sincronizar(true);
     }, 60 * 1000);
     return () => window.clearInterval(interval);
-  }, [hidratado, recarregarSilencioso]);
+  }, [sincronizar]);
+
+  const hidratado = Boolean(data);
+  const layouts = useMemo(() => data?.layouts ?? [], [data?.layouts]);
+  const zonas = useMemo(() => data?.zonas ?? [], [data?.zonas]);
+  const midias = useMemo(() => data?.midias ?? [], [data?.midias]);
+  const fontesRss = useMemo(() => data?.fontesRss ?? [], [data?.fontesRss]);
+  const streamSources = useMemo(() => data?.streamSources ?? [], [data?.streamSources]);
+  const mensagensMarketing = useMemo(
+    () => data?.mensagensMarketing ?? [],
+    [data?.mensagensMarketing],
+  );
+  const timelineGlobal = useMemo(() => data?.timelineGlobal ?? [], [data?.timelineGlobal]);
+  const agendamentos = useMemo(() => data?.agendamentos ?? [], [data?.agendamentos]);
+  const settings = data?.player ?? null;
+
+  const activeLayoutIds = useMemo(
+    () => new Set(layouts.filter((l) => l.ativo).map((l) => l.id)),
+    [layouts],
+  );
 
   // Verifica layout ativo e zonas programadas sem forçar re-render quando nada mudou.
   useEffect(() => {
@@ -987,6 +1076,7 @@ export function PlayerStage() {
         settings,
         timelineGlobal,
         agendamentos,
+        activeLayoutIds,
       });
 
       const currentActivation = layoutActivationRef.current;
@@ -1046,7 +1136,7 @@ export function PlayerStage() {
     tick();
     const t = window.setInterval(tick, 1000);
     return () => window.clearInterval(t);
-  }, [hidratado, settings, timelineGlobal, agendamentos, zonas]);
+  }, [activeLayoutIds, agendamentos, hidratado, settings, timelineGlobal, zonas]);
 
   const layoutId = stageState.layoutId;
 
@@ -1115,58 +1205,6 @@ export function PlayerStage() {
     [availableArea, overlayAtivo, overlayZones, zonasVisiveis],
   );
 
-  const zonasDoLayoutKey = useMemo(
-    () => zonasDoLayout.map((z) => z.id).join(","),
-    [zonasDoLayout],
-  );
-
-  useEffect(() => {
-    let alive = true;
-    const run = async () => {
-      if (!layoutId) {
-        setTimelines((prev) => (Object.keys(prev).length === 0 ? prev : {}));
-        return;
-      }
-      const entries: Record<string, ZoneTimelineBlock[]> = {};
-      for (const z of zonasDoLayout) {
-        const all = await carregarTimelineZona(z.id);
-        const filtrados =
-          z.modoExibicao === "ticker"
-            ? all.filter((b) => b.tipo === "rss" || b.tipo === "texto")
-            : z.modoExibicao === "stream"
-              ? all.filter((b) => b.tipo === "stream")
-              : all.filter((b) => b.tipo === "media");
-        entries[z.id] = filtrados.sort((a, b) => a.ordem - b.ordem);
-      }
-      if (!alive) return;
-      setTimelines((prev) => {
-        const prevKeys = Object.keys(prev);
-        const nextKeys = Object.keys(entries);
-        const sameZones =
-          prevKeys.length === nextKeys.length &&
-          nextKeys.every((key) => key in prev);
-        if (sameZones) {
-          let changed = false;
-          const merged: Record<string, ZoneTimelineBlock[]> = {};
-          for (const key of nextKeys) {
-            if (JSON.stringify(prev[key]) === JSON.stringify(entries[key])) {
-              merged[key] = prev[key];
-            } else {
-              merged[key] = entries[key];
-              changed = true;
-            }
-          }
-          return changed ? merged : prev;
-        }
-        return entries;
-      });
-    };
-    void run();
-    return () => {
-      alive = false;
-    };
-  }, [layoutId, zonasDoLayoutKey, syncVersion, carregarTimelineZona]);
-
   useEffect(() => {
     if (!hidratado || !settings?.iniciarTelaCheia) return;
     const el = stageRef.current;
@@ -1205,12 +1243,12 @@ export function PlayerStage() {
 
   return (
     <div ref={stageRef} className="fixed inset-0 bg-black">
-      {erroPainel && !hidratado ? (
+      {erroPlayer && !hidratado ? (
         <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center text-sm text-white/80">
-          <div>{erroPainel}</div>
+          <div>{erroPlayer}</div>
           <button
             type="button"
-            onClick={() => void hidratar()}
+            onClick={() => void sincronizar(false)}
             className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-black"
           >
             Tentar novamente
@@ -1245,17 +1283,23 @@ export function PlayerStage() {
                 <ZoneTicker
                   zone={z}
                   blocks={timelines[z.id] ?? []}
+                  fontes={fontesRss}
+                  mensagens={mensagensMarketing}
                   tickerMode={tickerMode}
                 />
               ) : z.modoExibicao === "stream" ? (
                 <ZoneStream
                   blocks={timelines[z.id] ?? []}
+                  settings={settings}
+                  streamSources={streamSources}
                   fitMode={fitMode}
                   liteMode={liteMode}
                 />
               ) : (
                 <ZoneMedia
                   blocks={timelines[z.id] ?? []}
+                  midias={midias}
+                  settings={settings}
                   fitMode={fitMode}
                   liteMode={liteMode}
                 />

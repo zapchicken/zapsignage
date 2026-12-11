@@ -1,5 +1,7 @@
 import { XMLParser } from "fast-xml-parser";
 import { NextResponse } from "next/server";
+import { isAdminSessionValid } from "@/lib/admin-auth";
+import { getSupabaseServerClient } from "@/lib/supabase-server";
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -9,6 +11,62 @@ function isRecord(value: unknown): value is UnknownRecord {
 
 function get(value: unknown, key: string): unknown {
   return isRecord(value) ? value[key] : undefined;
+}
+
+function isBlockedHost(hostname: string) {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host) return true;
+  if (
+    host === "localhost" ||
+    host === "0.0.0.0" ||
+    host === "::1" ||
+    host === "::" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal")
+  ) {
+    return true;
+  }
+
+  // IPv4 privados / loopback / link-local / metadata
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4Match) {
+    const [a, b] = [Number(ipv4Match[1]), Number(ipv4Match[2])];
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+
+  // IPv6 loopback / link-local / unique-local
+  if (host.includes(":")) {
+    if (
+      host.startsWith("fe80:") ||
+      host.startsWith("fc") ||
+      host.startsWith("fd") ||
+      host.startsWith("::ffff:127.") ||
+      host.startsWith("::ffff:10.") ||
+      host.startsWith("::ffff:192.168.") ||
+      host.startsWith("::ffff:169.254.")
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function parseSafeHttpUrl(raw: string): URL | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    if (isBlockedHost(parsed.hostname)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
 }
 
 function detectCharsetFromContentType(contentType: string | null) {
@@ -56,21 +114,47 @@ function decodeXml(buffer: ArrayBuffer, contentType: string | null) {
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
-  const url = searchParams.get("url");
+  const rawUrl = searchParams.get("url")?.trim() ?? "";
   const quantidade = Number(searchParams.get("quantidade") ?? "10");
 
-  if (!url) {
+  if (!rawUrl) {
     return NextResponse.json(
       { ok: false, erro: "Parâmetro 'url' é obrigatório." },
       { status: 400 },
     );
   }
 
+  const parsedUrl = parseSafeHttpUrl(rawUrl);
+  if (!parsedUrl) {
+    return NextResponse.json(
+      { ok: false, erro: "URL de RSS inválida ou não permitida." },
+      { status: 400 },
+    );
+  }
+
+  // Permite apenas feeds RSS cadastrados e ativos, ou chamadas autenticadas do painel admin (botão Testar).
+  const isAdmin = await isAdminSessionValid();
+  if (!isAdmin) {
+    const supabase = getSupabaseServerClient();
+    const { data, error } = await supabase
+      .from("rss_sources")
+      .select("id")
+      .eq("url", rawUrl)
+      .eq("ativo", true)
+      .limit(1);
+    if (error || !data?.length) {
+      return NextResponse.json(
+        { ok: false, erro: "Fonte RSS não autorizada ou inativa." },
+        { status: 403 },
+      );
+    }
+  }
+
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
 
-    const res = await fetch(url, {
+    const res = await fetch(parsedUrl.toString(), {
       signal: controller.signal,
       headers: {
         "user-agent": "ZapChicken-DigitalSignage/1.0",
@@ -129,4 +213,3 @@ export async function GET(req: Request) {
     );
   }
 }
-

@@ -9,6 +9,7 @@ import { Select } from "@/components/ui/Select";
 import { Switch } from "@/components/ui/Switch";
 import { Modal } from "@/components/ui/Modal";
 import { useAppStore } from "@/lib/store";
+import { MediaInUseError } from "@/lib/repo";
 import type { MediaItem, MediaType } from "@/lib/types";
 
 type MediaUsage = {
@@ -197,6 +198,9 @@ export default function MidiasPage() {
   const [tipo, setTipo] = useState<"todos" | MediaType>("todos");
   const [tags, setTags] = useState("promocoes, marketing");
   const [selecionada, setSelecionada] = useState<MediaItem | null>(null);
+  const [excluindoMidia, setExcluindoMidia] = useState<MediaItem | null>(null);
+  const [excluindoEmUso, setExcluindoEmUso] = useState<number | null>(null);
+  const [excluindoCarregando, setExcluindoCarregando] = useState(false);
   const [erroUpload, setErroUpload] = useState("");
   const [usoMidias, setUsoMidias] = useState<MediaUsage | null>(null);
   const [carregandoUso, setCarregandoUso] = useState(true);
@@ -419,16 +423,10 @@ export default function MidiasPage() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={async () => {
+                    onClick={() => {
                       setErroUpload("");
-                      try {
-                        await removerMidia(m.id);
-                        await carregarUso();
-                      } catch (error) {
-                        setErroUpload(
-                          error instanceof Error ? error.message : "Falha ao excluir a mídia.",
-                        );
-                      }
+                      setExcluindoEmUso(null);
+                      setExcluindoMidia(m);
                     }}
                   >
                     Excluir
@@ -448,6 +446,79 @@ export default function MidiasPage() {
       {selecionada && (
         <MediaModal item={selecionada} onClose={() => setSelecionada(null)} />
       )}
+
+      <Modal
+        open={Boolean(excluindoMidia)}
+        onClose={() => {
+          if (excluindoCarregando) return;
+          setExcluindoMidia(null);
+          setExcluindoEmUso(null);
+        }}
+        title="Confirmar Exclusão"
+      >
+        <div className="flex flex-col gap-5">
+          {excluindoEmUso ? (
+            <div className="rounded-xl border border-danger/30 bg-danger/10 p-4 text-sm text-danger">
+              A mídia <span className="font-semibold">{excluindoMidia?.nome}</span> está em uso em{" "}
+              <span className="font-semibold">{excluindoEmUso}</span> bloco(s) de timeline. Se
+              continuar, esses blocos também serão removidos das timelines.
+            </div>
+          ) : (
+            <p className="text-sm text-foreground/84">
+              Tem certeza que deseja excluir a mídia{" "}
+              <span className="font-semibold">{excluindoMidia?.nome}</span>? O arquivo também será
+              removido do Cloudflare R2.
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="ghost"
+              disabled={excluindoCarregando}
+              onClick={() => {
+                setExcluindoMidia(null);
+                setExcluindoEmUso(null);
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              disabled={excluindoCarregando}
+              onClick={async () => {
+                if (!excluindoMidia) return;
+                setExcluindoCarregando(true);
+                setErroUpload("");
+                try {
+                  await removerMidia(excluindoMidia.id, {
+                    force: Boolean(excluindoEmUso),
+                  });
+                  await carregarUso();
+                  setExcluindoMidia(null);
+                  setExcluindoEmUso(null);
+                } catch (error) {
+                  if (error instanceof MediaInUseError) {
+                    setExcluindoEmUso(error.inUseCount);
+                  } else {
+                    setErroUpload(
+                      error instanceof Error ? error.message : "Falha ao excluir a mídia.",
+                    );
+                    setExcluindoMidia(null);
+                    setExcluindoEmUso(null);
+                  }
+                } finally {
+                  setExcluindoCarregando(false);
+                }
+              }}
+            >
+              {excluindoCarregando
+                ? "Excluindo..."
+                : excluindoEmUso
+                  ? "Excluir mesmo assim"
+                  : "Excluir"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

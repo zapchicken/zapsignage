@@ -133,9 +133,29 @@ export async function toggleMediaAtivo(id: string, ativo: boolean) {
   await adminAction<{ ok: true }>("toggleMediaAtivo", { id, ativo });
 }
 
-export async function deleteMedia(id: string) {
-  const res = await fetch(`/api/media/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error("Falha ao excluir a mídia.");
+export class MediaInUseError extends Error {
+  inUseCount: number;
+  constructor(message: string, inUseCount: number) {
+    super(message);
+    this.name = "MediaInUseError";
+    this.inUseCount = inUseCount;
+  }
+}
+
+export async function deleteMedia(id: string, options?: { force?: boolean }) {
+  const url = options?.force ? `/api/media/${id}?force=1` : `/api/media/${id}`;
+  const res = await fetch(url, { method: "DELETE" });
+  if (res.status === 409) {
+    const data = (await res.json().catch(() => ({}))) as {
+      erro?: string;
+      inUseCount?: number;
+    };
+    throw new MediaInUseError(
+      data.erro ?? "Esta mídia está em uso em uma timeline.",
+      data.inUseCount ?? 1,
+    );
+  }
+  if (!res.ok) throw new Error(await readJsonError(res));
 }
 
 export async function upsertRssSource(input: Omit<RssSource, "createdAt">) {

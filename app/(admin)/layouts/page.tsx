@@ -6,7 +6,9 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Switch } from "@/components/ui/Switch";
+import { Modal } from "@/components/ui/Modal";
 import { useAppStore } from "@/lib/store";
+import type { Layout } from "@/lib/types";
 
 export default function LayoutsPage() {
   const layouts = useAppStore((s) => s.layouts);
@@ -17,6 +19,7 @@ export default function LayoutsPage() {
 
   const [nome, setNome] = useState("");
   const [busca, setBusca] = useState("");
+  const [excluindoLayout, setExcluindoLayout] = useState<Layout | null>(null);
 
   const lista = useMemo(() => {
     const b = busca.trim().toLowerCase();
@@ -94,7 +97,7 @@ export default function LayoutsPage() {
                       <Link href={`/timelines?layout=${encodeURIComponent(l.id)}`}>
                         <Button size="sm">Timelines</Button>
                       </Link>
-                      <Button size="sm" variant="ghost" onClick={() => void remover(l.id)}>
+                      <Button size="sm" variant="ghost" onClick={() => setExcluindoLayout(l)}>
                         Excluir
                       </Button>
                     </div>
@@ -112,6 +115,35 @@ export default function LayoutsPage() {
           </table>
         </div>
       </Card>
+
+      <Modal
+        open={Boolean(excluindoLayout)}
+        onClose={() => setExcluindoLayout(null)}
+        title="Confirmar Exclusão"
+      >
+        <div className="flex flex-col gap-5">
+          <p className="text-sm text-foreground/84">
+            Tem certeza que deseja excluir o layout{" "}
+            <span className="font-semibold">{excluindoLayout?.nome}</span>? Todas as zonas
+            vinculadas a ele também serão removidas.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setExcluindoLayout(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              onClick={async () => {
+                if (!excluindoLayout) return;
+                await remover(excluindoLayout.id);
+                setExcluindoLayout(null);
+              }}
+            >
+              Excluir
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

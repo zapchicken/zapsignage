@@ -717,6 +717,7 @@ export default function ZonasPage() {
   const [width, setWidth] = useState("100");
   const [height, setHeight] = useState("20");
   const [editando, setEditando] = useState<Zone | null>(null);
+  const [excluindoZona, setExcluindoZona] = useState<Zone | null>(null);
   const [zonaSelecionadaId, setZonaSelecionadaId] = useState<string | null>(null);
   const [snapAtivo, setSnapAtivo] = useState(true);
 
@@ -987,7 +988,7 @@ export default function ZonasPage() {
                       <Button
                         size="sm"
                         variant="danger"
-                        onClick={() => void removerZona(selecionada.id)}
+                        onClick={() => setExcluindoZona(selecionada)}
                       >
                         Excluir Zona
                       </Button>
@@ -1251,7 +1252,7 @@ export default function ZonasPage() {
                       <Button size="sm" onClick={() => setEditando(z)}>
                         Editar
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={() => void removerZona(z.id)}>
+                      <Button size="sm" variant="ghost" onClick={() => setExcluindoZona(z)}>
                         Excluir
                       </Button>
                     </div>
@@ -1281,10 +1282,41 @@ export default function ZonasPage() {
         <ZoneEditor
           zone={editando}
           onSave={salvarZona}
-          onDelete={removerZona}
+          onDelete={async () => {
+            setExcluindoZona(editando);
+          }}
           onClose={() => setEditando(null)}
         />
       )}
+
+      <Modal
+        open={Boolean(excluindoZona)}
+        onClose={() => setExcluindoZona(null)}
+        title="Confirmar Exclusão"
+      >
+        <div className="flex flex-col gap-5">
+          <p className="text-sm text-foreground/84">
+            Tem certeza que deseja excluir a zona{" "}
+            <span className="font-semibold">{excluindoZona?.nome}</span>? A timeline dessa zona
+            também será perdida.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setExcluindoZona(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              onClick={async () => {
+                if (!excluindoZona) return;
+                await removerZona(excluindoZona.id);
+                setExcluindoZona(null);
+              }}
+            >
+              Excluir
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

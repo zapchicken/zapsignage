@@ -17,10 +17,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   }, [hidratar]);
 
   return (
-    <div className="flex min-h-screen w-full bg-[linear-gradient(180deg,color-mix(in_oklab,var(--background)_94%,var(--accent)_6%),var(--background))]">
+    <div className="flex min-h-screen w-full flex-col bg-[linear-gradient(180deg,color-mix(in_oklab,var(--background)_94%,var(--accent)_6%),var(--background))] sm:flex-row">
       <Sidebar />
-      <div className="flex min-h-screen w-full flex-col">
-        <div className="flex min-h-screen w-full flex-col px-5 py-6 sm:px-8">
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
+        <div className="flex flex-1 flex-col px-4 py-5 sm:px-8 sm:py-6">
           {carregando ? (
             <div className="flex flex-1 items-center justify-center text-sm text-foreground/65">
               Carregando…

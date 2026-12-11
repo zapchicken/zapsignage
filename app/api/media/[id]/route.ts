@@ -36,7 +36,7 @@ export async function GET(_request: Request, { params }: Params) {
   return redirect;
 }
 
-export async function DELETE(_request: Request, { params }: Params) {
+export async function DELETE(request: Request, { params }: Params) {
   const unauthorized = await requireAdminSessionJson();
   if (unauthorized) return unauthorized;
 
@@ -46,6 +46,40 @@ export async function DELETE(_request: Request, { params }: Params) {
     return NextResponse.json({ ok: true });
   }
 
+  const supabase = getSupabaseServerClient();
+  const { searchParams } = new URL(request.url);
+  const force = searchParams.get("force") === "1" || searchParams.get("force") === "true";
+
+  const { data: usages, error: usageError } = await supabase
+    .from("zone_timeline")
+    .select("id")
+    .eq("media_id", id);
+
+  if (usageError) {
+    return NextResponse.json({ erro: usageError.message }, { status: 500 });
+  }
+
+  const inUseCount = usages?.length ?? 0;
+  if (inUseCount > 0 && !force) {
+    return NextResponse.json(
+      {
+        erro: `Esta mídia está em uso em ${inUseCount} bloco(s) de timeline.`,
+        inUseCount,
+      },
+      { status: 409 },
+    );
+  }
+
+  if (inUseCount > 0 && force) {
+    const { error: cleanupError } = await supabase
+      .from("zone_timeline")
+      .delete()
+      .eq("media_id", id);
+    if (cleanupError) {
+      return NextResponse.json({ erro: cleanupError.message }, { status: 500 });
+    }
+  }
+
   await getR2Client().send(
     new DeleteObjectCommand({
       Bucket: getR2Bucket(),
@@ -53,7 +87,6 @@ export async function DELETE(_request: Request, { params }: Params) {
     }),
   );
 
-  const supabase = getSupabaseServerClient();
   const { error } = await supabase.from("media").delete().eq("id", id);
   if (error) {
     return NextResponse.json({ erro: error.message }, { status: 500 });

@@ -1,12 +1,35 @@
 import type { LayoutTimelineItem, PlayerSettings, ScheduleItem } from "@/lib/types";
 
+export function formatDateInSaoPaulo(date: Date) {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Sao_Paulo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(date);
+  } catch {
+    // Fallback manual UTC-3 caso Intl/timezone falhe em ambiente restrito.
+    const brt = new Date(date.getTime() - 3 * 60 * 60 * 1000);
+    return brt.toISOString().slice(0, 10);
+  }
+}
+
 export function escolherLayoutAtivo(input: {
   agora: Date;
   settings: PlayerSettings;
   timelineGlobal: LayoutTimelineItem[];
   agendamentos: ScheduleItem[];
+  activeLayoutIds?: Set<string>;
 }) {
-  if (input.settings.modoEmergenciaAtivo && input.settings.layoutEmergenciaId) {
+  const isLayoutAllowed = (layoutId: string) =>
+    !input.activeLayoutIds || input.activeLayoutIds.has(layoutId);
+
+  if (
+    input.settings.modoEmergenciaAtivo &&
+    input.settings.layoutEmergenciaId &&
+    isLayoutAllowed(input.settings.layoutEmergenciaId)
+  ) {
     return {
       layoutId: input.settings.layoutEmergenciaId,
       origem: "emergencia" as const,
@@ -15,9 +38,14 @@ export function escolherLayoutAtivo(input: {
     };
   }
 
-  const hoje = input.agora.toISOString().slice(0, 10);
+  const hoje = formatDateInSaoPaulo(input.agora);
   const ativos = input.agendamentos
-    .filter((a) => a.dataInicio <= hoje && hoje <= a.dataFim)
+    .filter(
+      (a) =>
+        isLayoutAllowed(a.layoutId) &&
+        a.dataInicio <= hoje &&
+        hoje <= a.dataFim,
+    )
     .sort((a, b) => b.dataInicio.localeCompare(a.dataInicio));
 
   if (ativos.length) {
@@ -31,7 +59,7 @@ export function escolherLayoutAtivo(input: {
 
   const items = input.timelineGlobal
     .slice()
-    .filter((i) => i.duracao > 0)
+    .filter((i) => i.duracao > 0 && isLayoutAllowed(i.layoutId))
     .sort((a, b) => a.ordem - b.ordem);
 
   const total = items.reduce((acc, it) => acc + it.duracao, 0);
@@ -66,4 +94,3 @@ export function escolherLayoutAtivo(input: {
     tempoDecorridoNoLayoutSegundos: 0,
   };
 }
-

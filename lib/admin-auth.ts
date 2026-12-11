@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
@@ -102,6 +102,13 @@ function buildLegacySessionToken(password: string) {
   return createHash("sha256").update(password).digest("hex");
 }
 
+function safeTokenEquals(a: string, b: string) {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
 export async function isAdminSessionValid() {
   const credentials = getAdminCredentials();
   if (credentials.length === 0) return false;
@@ -111,10 +118,11 @@ export async function isAdminSessionValid() {
   if (!currentToken) return false;
 
   return credentials.some((credential) => {
-    return (
-      buildCompatibleSessionTokens(credential).includes(currentToken) ||
-      currentToken === buildLegacySessionToken(credential.password)
-    );
+    const validTokens = [
+      ...buildCompatibleSessionTokens(credential),
+      buildLegacySessionToken(credential.password),
+    ];
+    return validTokens.some((token) => safeTokenEquals(token, currentToken));
   });
 }
 

@@ -66,7 +66,7 @@ type AppState = {
     tags?: string[];
   }) => Promise<void>;
   alternarMidiaAtiva: (id: string, ativo: boolean) => Promise<void>;
-  removerMidia: (id: string) => Promise<void>;
+  removerMidia: (id: string, options?: { force?: boolean }) => Promise<void>;
 
   criarFonteRss: (nome: string, url: string) => Promise<void>;
   salvarFonteRss: (source: RssSource) => Promise<void>;
@@ -208,8 +208,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       midias: get().midias.map((m) => (m.id === id ? { ...m, ativo } : m)),
     });
   },
-  removerMidia: async (id) => {
-    await deleteMedia(id);
+  removerMidia: async (id, options) => {
+    await deleteMedia(id, options);
     set({ midias: get().midias.filter((m) => m.id !== id) });
   },
 

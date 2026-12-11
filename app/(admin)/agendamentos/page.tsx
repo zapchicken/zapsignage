@@ -5,7 +5,9 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { Input } from "@/components/ui/Input";
+import { Modal } from "@/components/ui/Modal";
 import { useAppStore } from "@/lib/store";
+import type { ScheduleItem } from "@/lib/types";
 
 export default function AgendamentosPage() {
   const layouts = useAppStore((s) => s.layouts);
@@ -16,6 +18,7 @@ export default function AgendamentosPage() {
   const [layoutId, setLayoutId] = useState("");
   const [inicio, setInicio] = useState("");
   const [fim, setFim] = useState("");
+  const [excluindoItem, setExcluindoItem] = useState<ScheduleItem | null>(null);
 
   const lista = useMemo(() => {
     return agendamentos
@@ -86,7 +89,7 @@ export default function AgendamentosPage() {
                   <td className="px-4 py-3">{a.dataFim}</td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end">
-                      <Button size="sm" variant="ghost" onClick={() => void remover(a.id)}>
+                      <Button size="sm" variant="ghost" onClick={() => setExcluindoItem(a)}>
                         Excluir
                       </Button>
                     </div>
@@ -104,6 +107,34 @@ export default function AgendamentosPage() {
           </table>
         </div>
       </Card>
+
+      <Modal
+        open={Boolean(excluindoItem)}
+        onClose={() => setExcluindoItem(null)}
+        title="Confirmar Exclusão"
+      >
+        <div className="flex flex-col gap-5">
+          <p className="text-sm text-foreground/84">
+            Tem certeza que deseja excluir este agendamento ({excluindoItem?.dataInicio} até{" "}
+            {excluindoItem?.dataFim})?
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setExcluindoItem(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              onClick={async () => {
+                if (!excluindoItem) return;
+                await remover(excluindoItem.id);
+                setExcluindoItem(null);
+              }}
+            >
+              Excluir
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

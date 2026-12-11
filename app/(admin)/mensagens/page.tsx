@@ -5,7 +5,9 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Switch } from "@/components/ui/Switch";
+import { Modal } from "@/components/ui/Modal";
 import { useAppStore } from "@/lib/store";
+import type { MarketingMessage } from "@/lib/types";
 
 export default function MensagensPage() {
   const mensagens = useAppStore((s) => s.mensagensMarketing);
@@ -16,6 +18,7 @@ export default function MensagensPage() {
   const [texto, setTexto] = useState("");
   const [peso, setPeso] = useState("1");
   const [busca, setBusca] = useState("");
+  const [excluindoMsg, setExcluindoMsg] = useState<MarketingMessage | null>(null);
 
   const filtradas = useMemo(() => {
     const b = busca.trim().toLowerCase();
@@ -99,7 +102,7 @@ export default function MensagensPage() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end">
-                      <Button size="sm" variant="ghost" onClick={() => void remover(m.id)}>
+                      <Button size="sm" variant="ghost" onClick={() => setExcluindoMsg(m)}>
                         Excluir
                       </Button>
                     </div>
@@ -117,6 +120,34 @@ export default function MensagensPage() {
           </table>
         </div>
       </Card>
+
+      <Modal
+        open={Boolean(excluindoMsg)}
+        onClose={() => setExcluindoMsg(null)}
+        title="Confirmar Exclusão"
+      >
+        <div className="flex flex-col gap-5">
+          <p className="text-sm text-foreground/84">
+            Tem certeza que deseja excluir a mensagem{" "}
+            <span className="font-semibold">&quot;{excluindoMsg?.texto}&quot;</span>?
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setExcluindoMsg(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              onClick={async () => {
+                if (!excluindoMsg) return;
+                await remover(excluindoMsg.id);
+                setExcluindoMsg(null);
+              }}
+            >
+              Excluir
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
