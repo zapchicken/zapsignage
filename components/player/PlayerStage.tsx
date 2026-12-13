@@ -249,7 +249,10 @@ const ZoneMedia = memo(function ZoneMedia({
   }, [midias]);
 
   const [index, setIndex] = useState(0);
-  const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
+  const [resolvedMedia, setResolvedMedia] = useState<{
+    blockId: string;
+    src: string;
+  } | null>(null);
   const [videoDurationSeconds, setVideoDurationSeconds] = useState<number | null>(null);
   const objectUrlRef = useRef<string | null>(null);
 
@@ -284,6 +287,8 @@ const ZoneMedia = memo(function ZoneMedia({
   const volume = Math.max(0, Math.min(1, settings?.volume ?? 0.8));
   const muted = volume <= 0;
   const anim = getTransitionAnimationClass(settings?.efeitoTransicao, liteMode);
+  const resolvedSrc =
+    blockId && resolvedMedia?.blockId === blockId ? resolvedMedia.src : null;
 
   // Resolve URL estável (Cache API local -> URL direta R2 -> /api/media/[id])
   // Só troca quando mudar o bloco ou a mídia, evitando reiniciar o vídeo em sync de fundo.
@@ -304,7 +309,7 @@ const ZoneMedia = memo(function ZoneMedia({
 
     if (!blockId || !currentMedia) {
       revokeCurrentObjectUrl();
-      setResolvedSrc(null);
+      setResolvedMedia(null);
       return;
     }
 
@@ -321,9 +326,9 @@ const ZoneMedia = memo(function ZoneMedia({
       revokeCurrentObjectUrl();
       if (cachedUrl) {
         objectUrlRef.current = cachedUrl;
-        setResolvedSrc(cachedUrl);
+        setResolvedMedia({ blockId, src: cachedUrl });
       } else {
-        setResolvedSrc(networkUrl);
+        setResolvedMedia({ blockId, src: networkUrl });
         // No modo TV Box, aguarda a reprodução estabilizar antes de gravar no cache local
         // para não disputar rede/CPU/eMMC com o decodificador de vídeo.
         const delayMs = liteMode ? 6000 : 1000;
@@ -394,7 +399,16 @@ const ZoneMedia = memo(function ZoneMedia({
     if (!video || mediaTipo !== "video" || !resolvedSrc) return;
     video.volume = volume;
     video.muted = muted;
-    void video.play().catch(() => {});
+    const playPromise = video.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      void playPromise.catch(() => {
+        // Se o navegador/TV Box bloquear autoplay com áudio, força mudo para não ficar em tela preta.
+        if (!video.muted) {
+          video.muted = true;
+          void video.play().catch(() => {});
+        }
+      });
+    }
   }, [blockId, mediaTipo, muted, resolvedSrc, volume]);
 
   const handleLoadedMetadata = () => {
@@ -409,13 +423,13 @@ const ZoneMedia = memo(function ZoneMedia({
     const currentMedia = mediaId
       ? midiasRef.current.find((m) => m.id === mediaId) ?? null
       : null;
-    if (!currentMedia) return;
+    if (!currentMedia || !blockId) return;
     if (resolvedSrc !== currentMedia.publicUrl) {
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);
         objectUrlRef.current = null;
       }
-      setResolvedSrc(currentMedia.publicUrl);
+      setResolvedMedia({ blockId, src: currentMedia.publicUrl });
       return;
     }
     if (blocks.length > 1) {
@@ -423,12 +437,16 @@ const ZoneMedia = memo(function ZoneMedia({
     }
   };
 
-  if (!block || !media || !resolvedSrc) {
+  if (!block || !media) {
     return (
-      <div className="flex h-full w-full items-center justify-center text-sm text-foreground/72">
+      <div className="flex h-full w-full items-center justify-center text-sm text-white/75">
         Sem conteúdo
       </div>
     );
+  }
+
+  if (!resolvedSrc) {
+    return <div className="h-full w-full bg-black" />;
   }
 
   if (media.tipo === "video") {
@@ -531,7 +549,15 @@ const ZoneStream = memo(function ZoneStream({
     const playVideo = () => {
       video.volume = volume;
       video.muted = muted;
-      void video.play().catch(() => {});
+      const playPromise = video.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        void playPromise.catch(() => {
+          if (!video.muted) {
+            video.muted = true;
+            void video.play().catch(() => {});
+          }
+        });
+      }
     };
 
     setErro("");
@@ -614,7 +640,7 @@ const ZoneStream = memo(function ZoneStream({
 
   if (!block || !url) {
     return (
-      <div className="flex h-full w-full items-center justify-center text-sm text-foreground/72">
+      <div className="flex h-full w-full items-center justify-center text-sm text-white/75">
         Sem stream
       </div>
     );
@@ -1255,13 +1281,13 @@ export function PlayerStage() {
           </button>
         </div>
       ) : !hidratado || !settings ? (
-        <div className="flex h-full w-full items-center justify-center text-sm text-foreground/72">
+        <div className="flex h-full w-full items-center justify-center text-sm text-white/80">
           Carregando...
         </div>
       ) : !layoutId ? (
-        <div className="flex h-full w-full flex-col items-center justify-center gap-3 text-sm text-foreground/72">
+        <div className="flex h-full w-full flex-col items-center justify-center gap-3 text-sm text-white/80">
           <div>Nenhum layout definido para exibição.</div>
-          <div className="text-xs text-foreground/60">
+          <div className="text-xs text-white/60">
             Configure a timeline global ou um agendamento.
           </div>
         </div>

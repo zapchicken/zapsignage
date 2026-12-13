@@ -2,7 +2,7 @@
 
 const MEDIA_CACHE_NAME = "zapchicken-media-v1";
 const MAX_CACHE_FILE_BYTES = 80 * 1024 * 1024; // 80 MB por arquivo
-const MAX_CACHED_ENTRIES = 24;
+const MAX_CACHED_ENTRIES = 60;
 
 const inflightDownloads = new Map<string, Promise<boolean>>();
 
